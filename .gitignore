@@ -8,3 +8,5 @@ resources/bin/
 android/build/
 android/keystore/
 android/*.apk
+
+error.jpeg
