@@ -31,7 +31,7 @@ import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
-import com.google.android.exoplayer2.upstream.DefaultDataSource;
+import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -72,6 +72,7 @@ public class PlayerService extends Service {
     private boolean curLive = false;
     private long curDur = 0;
     private int playToken = 0;
+    private int retryCount = 0;
     private Surface videoSurface;
     private boolean foreground = false;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -119,9 +120,30 @@ public class PlayerService extends Service {
                         return;
                     } catch (Throwable ignored) { }
                 }
+                // Reintento automático: muchas veces el primer enlace de YouTube responde 403/HTTP
+                // y al volver a resolver el video (URLs frescas) sí reproduce.
+                if (retryCount < 2 && index >= 0 && !"idle".equals(status)) {
+                    retryCount++;
+                    status = "loading";
+                    errorMsg = "";
+                    updateNotification();
+                    updateMediaSession();
+                    final int at = index;
+                    final int token = playToken;
+                    main.postDelayed(() -> {
+                        if (token == playToken && index == at && !"idle".equals(status)) playIndexInternal(at);
+                    }, 1000);
+                    return;
+                }
                 status = "error";
-                errorMsg = "No se pudo reproducir (" + (error != null ? error.getErrorCodeName() : "error") + "). Prueba de nuevo.";
+                String name = error != null ? error.getErrorCodeName() : "ERROR";
+                if (name.contains("BAD_HTTP_STATUS") || name.startsWith("ERROR_CODE_IO")) {
+                    errorMsg = "No se pudo reproducir (error de red o HTTP del servidor de video). Prueba de nuevo o cambia la calidad en Ajustes.";
+                } else {
+                    errorMsg = "No se pudo reproducir (" + name + "). Prueba de nuevo.";
+                }
                 updateNotification();
+                updateMediaSession();
             }
         });
 
@@ -180,6 +202,11 @@ public class PlayerService extends Service {
     }
 
     private void playIndex(int i) {
+        retryCount = 0;
+        playIndexInternal(i);
+    }
+
+    private void playIndexInternal(int i) {
         if (i < 0 || i >= queue.size()) return;
         index = i;
         JSONObject it = queue.get(i);
@@ -289,7 +316,12 @@ public class PlayerService extends Service {
     }
 
     private void startWithSources(JSONObject src) throws Exception {
-        DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(this);
+        // User-Agent de navegador (los servidores de video de YouTube a veces rechazan el de ExoPlayer)
+        DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
+                .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(15000);
         MediaSource ms;
         if (src.optBoolean("hls", false)) {
             ms = new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("hlsUrl")));
@@ -334,8 +366,12 @@ public class PlayerService extends Service {
 
     void toggle() {
         if (player == null || index < 0) return;
-        if (player.isPlaying()) player.pause();
-        else {
+        if (player.isPlaying()) {
+            player.pause();
+        } else if (player.getPlaybackState() == Player.STATE_IDLE || "error".equals(status)) {
+            // tras un error o al volver a pulsar Play, re-resolver con URLs frescas
+            playIndex(index);
+        } else {
             if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0);
             player.play();
         }

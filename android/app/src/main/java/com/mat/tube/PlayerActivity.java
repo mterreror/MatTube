@@ -25,7 +25,7 @@ import org.json.JSONObject;
 public class PlayerActivity extends Activity {
     private SurfaceView surfaceView;
     private LinearLayout bottomBar;
-    private TextView titleView, timeView;
+    private TextView titleView, timeView, errorView;
     private SeekBar seekBar;
     private ImageButton playBtn;
 
@@ -95,6 +95,16 @@ public class PlayerActivity extends Activity {
         });
         surfaceView.setOnClickListener(v -> setControlsVisible(!controlsVisible));
         root.setOnClickListener(v -> setControlsVisible(!controlsVisible));
+
+        // Mensaje de error / estado centrado sobre el video
+        errorView = new TextView(this);
+        errorView.setTextColor(Color.parseColor("#FFB4A8"));
+        errorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        errorView.setGravity(Gravity.CENTER);
+        errorView.setPadding(dp(18), dp(14), dp(18), dp(14));
+        errorView.setBackgroundColor(Color.parseColor("#B3000000"));
+        errorView.setVisibility(View.GONE);
+        root.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         // Título arriba
         titleView = new TextView(this);
@@ -217,10 +227,17 @@ public class PlayerActivity extends Activity {
         playBtn.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
         long pos = st.optLong("position", 0), dur = st.optLong("duration", 0);
         if (dur <= 0) dur = currentDuration();
-        if ("error".equals(status)) timeView.setText(err.isEmpty() ? "Error de reproducción" : err);
-        else if ("loading".equals(status)) timeView.setText("Cargando…");
-        else if (live) timeView.setText("● EN VIVO");
-        else timeView.setText(fmt(pos) + " / " + fmt(dur));
+        if ("error".equals(status) && !err.isEmpty()) {
+            errorView.setText(err);
+            errorView.setVisibility(View.VISIBLE);
+            if (!controlsVisible) showControlsTemporarily();
+            timeView.setText(fmt(pos) + " / " + fmt(dur));
+        } else {
+            errorView.setVisibility(View.GONE);
+            if ("loading".equals(status)) timeView.setText("Cargando…");
+            else if (live) timeView.setText("● EN VIVO");
+            else timeView.setText(fmt(pos) + " / " + fmt(dur));
+        }
         if (live) {
             seekBar.setVisibility(View.GONE);
         } else {
