@@ -40,6 +40,14 @@ public class AndroidDownloader extends Downloader {
                 }
             }
         }
+        // Cookies de la Cuenta de Google para leer playlists privadas / "Ver más tarde" como en escritorio
+        try {
+            String ytCookie = Google.youtubeCookieHeader();
+            if (ytCookie != null && !ytCookie.isEmpty() && (url.contains("youtube.com") || url.contains("youtu.be"))) {
+                String old = c.getRequestProperty("Cookie");
+                c.setRequestProperty("Cookie", (old == null || old.isEmpty()) ? ytCookie : (old + "; " + ytCookie));
+            }
+        } catch (Throwable ignored) { }
         if (!"GET".equals(method) && !"HEAD".equals(method) && request.dataToSend() != null) {
             c.setDoOutput(true);
             try (OutputStream os = c.getOutputStream()) {

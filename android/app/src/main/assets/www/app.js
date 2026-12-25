@@ -178,21 +178,23 @@ async function syncGoogleFromPlaylists() {
   if (S.view.name === 'playlists') renderPlaylists($('#view'));
 }
 
-async function googleLogin() {
+async function googleLogin(mode) {
   try {
     G.error = '';
-    const r = await callApi('googleLoginStart', {});
+    const r = await callApi('googleLoginStart', { mode: mode || 'web' });
     const token = ++G.loginSeq;
-    G.login = { userCode: r.userCode, verificationUrl: r.verificationUrl, expiresIn: r.expiresIn };
+    G.login = { userCode: r.userCode || '', verificationUrl: r.verificationUrl || '', webview: !!r.webview, expiresIn: r.expiresIn || 600 };
     await renderSettings($('#view'));
     callApi('googleLoginWait', {}).then(async (w) => {
       if (token !== G.loginSeq || !G.login) return;
       G.login = null;
       if (w && w.cancelled) { await renderSettings($('#view')); return; }
-      G.status = Object.assign({}, G.status || {}, { signedIn: true, account: G.status && G.status.account });
+      G.status = Object.assign({}, G.status || {}, { signedIn: true, configured: true, account: (G.status && G.status.account) || 'Cuenta de Google' });
       toast('Sesión iniciada. Trayendo tus playlists de YouTube…', 'ok', 2800);
       try {
-        const res = await syncGoogle({ silent: true });
+        const p = syncGoogle({ silent: true });
+        await renderSettings($('#view'));
+        const res = await p;
         const st = res.stats || {};
         toast('Listo: ' + (st.playlists || 0) + ' playlists, ' + (st.videos || 0) + ' videos y ' + (st.subscriptions || 0) + ' suscripciones', 'ok', 3600);
       } catch (e) {
@@ -236,6 +238,14 @@ async function googleLogout() {
 
 function googleCardHtml() {
   const gs = G.status || {};
+  if (G.login && G.login.webview) {
+    return '<div class="card google-card">' +
+      '<div class="g-title">Iniciar sesión con Google</div>' +
+      '<p class="g-text">Se abrió la página de inicio de sesión de Google. Elige tu cuenta y escribe tu contraseña (y el código de verificación si te lo pide Google); al terminar volverás a MatTube.</p>' +
+      '<p class="g-text muted">Esperando a que completes el inicio de sesión…</p>' +
+      '<div class="g-actions"><button class="btn small" onclick="cancelGoogleLogin()">Cancelar</button></div>' +
+      (G.error ? '<p class="g-err">' + esc(G.error) + '</p>' : '') + '</div>';
+  }
   if (G.login && G.login.userCode) {
     const url = String(G.login.verificationUrl || 'https://www.google.com/device');
     const shown = url.replace(/^https?:\/\//, '');
@@ -256,13 +266,13 @@ function googleCardHtml() {
       '<p class="g-text">Sesión iniciada como <b>' + esc(gs.account || 'Tu cuenta') + '</b>.</p>' + stats +
       '<div class="g-actions"><button class="btn primary" id="g-sync-btn" onclick="syncGoogleFromSettings()"' + (G.busy ? ' disabled' : '') + '>' + ic('sync', 16) + (G.busy ? ' Sincronizando…' : ' Actualizar desde YouTube') + '</button>' +
       '<button class="btn small danger" onclick="googleLogout()">Cerrar sesión</button></div>' +
-      '<p class="note" style="margin-top:9px">Trae tus playlists y suscripciones de YouTube. Las playlists especiales «Ver más tarde» y «Me gusta» no las expone la API de YouTube.</p></div>';
+      '<p class="note" style="margin-top:9px">Trae tus playlists (incluidas «Ver más tarde» y las guardadas de otros canales) y tus suscripciones de YouTube. La sesión se guarda en este dispositivo.</p></div>';
   }
   return '<div class="card google-card">' +
     '<div class="g-title">Cuenta de Google</div>' +
-    '<p class="g-text">Inicia sesión con tu cuenta de Google para traer tus playlists y suscripciones de YouTube. Te mostraremos un código para confirmar en <b>google.com/device</b>; tus datos quedan guardados en este dispositivo.</p>' +
-    '<p class="g-text" style="margin-top:-2px">Si Google muestra «No verificó esta app», pulsa <b>Configuración avanzada</b> → <b>Ir a MatTube (no seguro)</b> y luego <b>Permitir</b>.</p>' +
-    '<div class="g-actions"><button class="btn primary" onclick="googleLogin()">Iniciar sesión con Google</button></div>' +
+    '<p class="g-text">Inicia sesión con tu cuenta de Google, como en la versión de escritorio, para traer tus playlists (incluidas «Ver más tarde» y las guardadas de otros canales) y tus suscripciones de YouTube. Tus datos quedan guardados en este dispositivo.</p>' +
+    '<div class="g-actions"><button class="btn primary" onclick="googleLogin()">Iniciar sesión con Google</button>' +
+    '<button class="btn small" onclick="googleLogin(\'device\')">Usar código de Google</button></div>' +
     (G.error ? '<p class="g-err">' + esc(G.error) + '</p>' : '') + '</div>';
 }
 
@@ -611,7 +621,7 @@ async function renderPlaylists(view) {
     html += '<div class="empty"><h2>Sin playlists guardadas</h2><p>Inicia sesión con tu Cuenta de Google en Ajustes para traer tus playlists de YouTube, o pega arriba el enlace de una playlist pública.</p></div>';
   }
   html += '<p class="note">' + (signed
-    ? 'Playlists de tu cuenta de YouTube y playlists guardadas en este dispositivo. Pulsa «Actualizar desde YouTube» para traer cambios.'
+    ? 'Playlists de tu cuenta de YouTube (incluidas «Ver más tarde» y las guardadas de otros canales) y playlists guardadas en este dispositivo. Pulsa «Actualizar desde YouTube» para traer cambios.'
     : 'Conecta tu Cuenta de Google en Ajustes para traer tus playlists y suscripciones de YouTube. También puedes guardar playlists pegando su enlace.') + '</p>';
   view.innerHTML = html;
 }

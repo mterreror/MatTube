@@ -86,7 +86,7 @@ public final class Google {
         switch (method) {
             case "googleStatus": return status();
             case "googleSetConfig": return setConfig(a);
-            case "googleLoginStart": return loginStart();
+            case "googleLoginStart": return loginStart(a);
             case "googleLoginWait": return loginWait();
             case "googleLoginCancel": return loginCancel();
             case "googleSync": return sync();
@@ -99,11 +99,12 @@ public final class Google {
 
     public static String status() throws Exception {
         SharedPreferences p = prefs();
-        boolean configured = !clientId().isEmpty() && !clientSecret().isEmpty();
+        boolean oauthReady = !clientId().isEmpty() && !clientSecret().isEmpty();
         String rt = p.getString("googleRefreshToken", "");
+        boolean web = GoogleCookie.isSignedIn();
         JSONObject o = new JSONObject();
-        o.put("configured", configured);
-        o.put("signedIn", configured && !rt.isEmpty());
+        o.put("configured", true);
+        o.put("signedIn", web || (oauthReady && !rt.isEmpty()));
         o.put("account", p.getString("googleAccount", ""));
         o.put("lastSync", p.getLong("googleLastSync", 0));
         o.put("lastStats", p.getString("googleLastStats", ""));
@@ -128,7 +129,13 @@ public final class Google {
 
     // -------------------- OAuth dispositivo --------------------
 
-    public static String loginStart() throws Exception {
+    /** Inicio de sesión: por defecto en la página de cuenta de Google dentro de la app (como escritorio); mode=device usa el código. */
+    public static String loginStart(JSONObject a) throws Exception {
+        if ("device".equalsIgnoreCase(a.optString("mode", "web"))) return loginStartDevice();
+        return GoogleCookie.loginStart();
+    }
+
+    private static String loginStartDevice() throws Exception {
         String cid = clientId();
         String sec = clientSecret();
         if (cid.isEmpty() || sec.isEmpty()) {
@@ -161,6 +168,7 @@ public final class Google {
     }
 
     public static String loginWait() throws Exception {
+        if (GoogleCookie.isLoginActive()) return GoogleCookie.loginWait();
         String deviceCode;
         int interval;
         long expiresAt;
@@ -220,6 +228,7 @@ public final class Google {
     }
 
     public static String loginCancel() throws Exception {
+        GoogleCookie.cancelLogin();
         synchronized (LOGIN_LOCK) {
             pendingSeq++;
             pendingDeviceCode = "";
@@ -234,6 +243,7 @@ public final class Google {
     }
 
     public static String logout() throws Exception {
+        GoogleCookie.logout();
         SharedPreferences p = prefs();
         String rt = p.getString("googleRefreshToken", "");
         if (!rt.isEmpty()) {
@@ -281,7 +291,17 @@ public final class Google {
 
     // -------------------- sincronización (YouTube Data API v3) --------------------
 
+    /** Cookies de youtube.com de la sesión iniciada en la app (las usa AndroidDownloader para NewPipeExtractor). */
+    static String youtubeCookieHeader() {
+        return GoogleCookie.cookieHeader();
+    }
+
     public static String sync() throws Exception {
+        if (GoogleCookie.isSignedIn()) return GoogleCookie.sync();
+        return syncWithOAuth();
+    }
+
+    private static String syncWithOAuth() throws Exception {
         String at = accessToken();
         JSONObject out = new JSONObject();
         JSONArray warnings = new JSONArray();
