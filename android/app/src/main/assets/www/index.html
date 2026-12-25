@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MatTube</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="shell">
+    <aside id="sidebar">
+      <div class="brand">
+        <div class="brand-logo"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M7 4.5v15l13-7.5z" fill="#fff"/></svg></div>
+        <div>
+          <div class="brand-name">Mat<span>Tube</span></div>
+          <div class="brand-ver" id="ver-side"></div>
+        </div>
+      </div>
+      <nav id="sidenav" class="nav"></nav>
+    </aside>
+
+    <div id="main">
+      <header id="topbar">
+        <div class="brand-mobile">
+          <div class="brand-logo small"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 4.5v15l13-7.5z" fill="#fff"/></svg></div>
+          <div>
+            <div class="brand-name m">Mat<span>Tube</span></div>
+            <div class="brand-ver" id="ver-top"></div>
+          </div>
+        </div>
+        <form id="search-form" autocomplete="off">
+          <input id="q" type="search" placeholder="Buscar videos…" enterkeyhint="search" spellcheck="false">
+          <button type="submit" aria-label="Buscar">Buscar</button>
+        </form>
+      </header>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <footer id="mini" class="mini hidden">
+    <div class="mini-progress"><div id="mini-fill"></div></div>
+    <img id="mini-thumb" alt="">
+    <div class="mini-info">
+      <div id="mini-title"></div>
+      <div id="mini-sub"></div>
+    </div>
+    <button id="mini-toggle" class="mbtn" aria-label="Reproducir o pausar"></button>
+    <button id="mini-next" class="mbtn" aria-label="Siguiente"></button>
+    <button id="mini-close" class="mbtn" aria-label="Detener"></button>
+  </footer>
+
+  <nav id="bottomnav" class="bottomnav"></nav>
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>

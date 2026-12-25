@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://i.ytimg.com https://yt3.ggpht.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MatTube</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="shell">
+    <aside id="sidebar">
+      <div class="brand">
+        <div class="brand-logo" id="brand-logo"></div>
+        <div class="brand-text">
+          <div class="brand-name">Mat<span>Tube</span></div>
+          <div class="brand-version" id="brand-version"></div>
+        </div>
+      </div>
+      <nav id="nav" class="nav" aria-label="Navegación principal"></nav>
+      <div class="side-section">
+        <div class="side-title">Playlists guardadas</div>
+        <div id="side-playlists" class="side-playlists"></div>
+      </div>
+      <div class="side-spacer"></div>
+      <nav id="nav-bottom" class="nav" aria-label="Configuración"></nav>
+    </aside>
+
+    <section id="content">
+      <header id="topbar">
+        <div class="topbar-nav">
+          <button id="btn-back" class="icon-btn" title="Atrás" aria-label="Atrás"></button>
+          <button id="btn-forward" class="icon-btn" title="Adelante" aria-label="Adelante"></button>
+        </div>
+        <form id="search-form" class="search-form" autocomplete="off">
+          <span class="search-icon" id="search-icon"></span>
+          <input id="search-input" type="search" placeholder="Buscar videos…  (tecla /)" aria-label="Buscar videos" spellcheck="false">
+          <button type="submit" class="search-submit">Buscar</button>
+        </form>
+        <button id="btn-open-link" class="btn ghost" title="Abrir un enlace de YouTube"></button>
+      </header>
+
+      <main id="view" tabindex="-1"></main>
+
+      <footer id="playerbar" class="playerbar hidden" aria-label="Reproductor">
+        <div class="pb-progress"><div id="pb-progress-fill"></div></div>
+        <img id="pb-thumb" class="pb-thumb" alt="">
+        <div class="pb-info">
+          <div id="pb-title" class="pb-title"></div>
+          <div id="pb-sub" class="pb-sub"></div>
+        </div>
+        <div class="pb-controls">
+          <button id="pb-prev" class="icon-btn" title="Anterior en la playlist"></button>
+          <button id="pb-toggle" class="icon-btn big" title="Reproducir / Pausar"></button>
+          <button id="pb-next" class="icon-btn" title="Siguiente en la playlist"></button>
+          <button id="pb-stop" class="icon-btn" title="Detener"></button>
+          <button id="pb-expand" class="icon-btn" title="Ampliar video"></button>
+        </div>
+        <div id="pb-time" class="pb-time"><span id="pb-pos">0:00</span><span id="pb-sep" class="pb-sep">/</span><span id="pb-dur">0:00</span></div>
+        <div class="pb-volume">
+          <span id="pb-mute" class="icon" title="Volumen"></span>
+          <input id="pb-vol" type="range" min="0" max="100" step="1" aria-label="Volumen">
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toasts"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

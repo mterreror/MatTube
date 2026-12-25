@@ -1,0 +1,10 @@
+node_modules/
+vendor_dl/
+dist/
+shots/
+docs/*.txt
+*.log
+resources/bin/
+android/build/
+android/keystore/
+android/*.apk

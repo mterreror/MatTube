@@ -1,0 +1,69 @@
+{
+  "name": "mattube",
+  "productName": "MatTube",
+  "version": "0.5.0",
+  "description": "Reproductor de YouTube sin anuncios para escritorio (yt-dlp + mpv)",
+  "main": "src/main/main.js",
+  "author": "MatTube",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "test:backend": "node scripts/backend-test.js",
+    "test:player": "node scripts/player-test.js"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.1"
+  },
+  "build": {
+    "appId": "com.mattube.app",
+    "productName": "MatTube",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/bin",
+        "to": "bin",
+        "filter": [
+          "mpv.exe",
+          "mpv.com",
+          "d3dcompiler_43.dll",
+          "yt-dlp.exe"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "MatTube-${version}-portable.exe"
+    },
+    "compression": "normal"
+  },
+  "dependencies": {
+    "yauzl": "^3.4.0"
+  }
+}
