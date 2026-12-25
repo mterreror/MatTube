@@ -4,8 +4,9 @@ Reproductor de YouTube sin anuncios para **Windows**, **Android** y **Android TV
 
 ## App Android / Fire TV (APK)
 
-- Descarga: [`android/MatTube.apk`](android/MatTube.apk) (misma copia con versión: `android/MatTube-v0.5.0.apk`).
-- Release: https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk
+- Descarga directa del APK: https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk
+- Release `v0.5.0`: https://github.com/mterreror/MatTube/releases/tag/v0.5.0 (assets `MatTube.apk` y `MatTube-v0.5.0.apk`). Al compilar localmente queda en `android/MatTube.apk` (no se versiona en git).
+- **Código de Downloader**: entra a https://go.aftvnews.com (o usa la opción de crear código en la app Downloader), pega la URL de descarga directa y te da el código numérico (el sitio pide reCAPTCHA, por eso no se puede generar desde el script). También puedes pegar la URL directa en el campo de URL de Downloader.
 - Funciona en teléfonos, tabletas, Android TV y Fire TV (Android 5.1 / Fire OS 5 o superior, `minSdk 22`). Un solo APK: interfaz vertical y horizontal responsive, y navegación con control remoto (D-pad) en TV.
 - Qué incluye: búsqueda, reproducción sin anuncios (NewPipeExtractor v0.27.2 + ExoPlayer 2.19.1, video+audio por separado), pantalla de reproducción con controles táctiles/remoto, cola con anterior/siguiente y autoavance, canales y suscripciones locales, playlists por enlace, historial local, calidad máxima configurable (1080p/720p/480p/360p).
 - **Segundo plano y pantalla apagada**: la reproducción sigue con la pantalla apagada o desde otra app mediante un servicio en primer plano con MediaSession, notificación con controles y wake lock (el video se pausa y sigue el audio).
