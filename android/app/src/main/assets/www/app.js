@@ -243,6 +243,7 @@ function googleCardHtml() {
       '<div class="g-title">Inicia sesión en Google</div>' +
       '<p class="g-text">1. Abre <b>' + esc(shown) + '</b> en tu teléfono u otro dispositivo.<br>2. Escribe este código:</p>' +
       '<div class="g-code">' + esc(G.login.userCode) + '</div>' +
+      '<p class="g-text" style="margin-top:-4px">Si Google avisa «No verificó esta app»: pulsa <b>Configuración avanzada</b> → <b>Ir a MatTube (no seguro)</b> y luego <b>Permitir</b>.</p>' +
       '<p class="g-text muted">Esperando que confirmes el acceso en Google…</p>' +
       '<div class="g-actions"><button class="btn primary" onclick="openGoogleUrl()">Abrir ' + esc(shown) + '</button>' +
       '<button class="btn small" onclick="cancelGoogleLogin()">Cancelar</button></div>' +
@@ -260,6 +261,7 @@ function googleCardHtml() {
   return '<div class="card google-card">' +
     '<div class="g-title">Cuenta de Google</div>' +
     '<p class="g-text">Inicia sesión con tu cuenta de Google para traer tus playlists y suscripciones de YouTube. Te mostraremos un código para confirmar en <b>google.com/device</b>; tus datos quedan guardados en este dispositivo.</p>' +
+    '<p class="g-text" style="margin-top:-2px">Si Google muestra «No verificó esta app», pulsa <b>Configuración avanzada</b> → <b>Ir a MatTube (no seguro)</b> y luego <b>Permitir</b>.</p>' +
     '<div class="g-actions"><button class="btn primary" onclick="googleLogin()">Iniciar sesión con Google</button></div>' +
     (G.error ? '<p class="g-err">' + esc(G.error) + '</p>' : '') + '</div>';
 }
