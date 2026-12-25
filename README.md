@@ -6,7 +6,7 @@ Reproductor de YouTube sin anuncios para **Windows**, **Android** y **Android TV
 
 - Descarga directa del APK: https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk
 - Release `v0.5.0`: https://github.com/mterreror/MatTube/releases/tag/v0.5.0 (assets `MatTube.apk` y `MatTube-v0.5.0.apk`). Al compilar localmente queda en `android/MatTube.apk` (no se versiona en git).
-- **Código de Downloader**: `1976368` · enlace corto: http://aftv.news/1976368 (en la app Downloader escribe el código y pulsa Go; también puedes pegar la URL directa).
+- **Código de Downloader**: `6014415` · enlace corto: http://aftv.news/6014415 (descarga directa del APK; escribe el código en Downloader y pulsa Go). Descarga directa: https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk
 - **Instructivo en PDF**: [`docs/MatTube-Instructivo.pdf`](docs/MatTube-Instructivo.pdf).
 - Funciona en teléfonos, tabletas, Android TV y Fire TV (Android 5.1 / Fire OS 5 o superior, `minSdk 22`). Un solo APK: interfaz vertical y horizontal responsive, y navegación con control remoto (D-pad) en TV.
 - Qué incluye: búsqueda, reproducción sin anuncios (NewPipeExtractor v0.27.2 + ExoPlayer 2.19.1, video+audio por separado), pantalla de reproducción con controles táctiles/remoto, cola con anterior/siguiente y autoavance, canales y suscripciones locales, playlists por enlace, historial local, calidad máxima configurable (1080p/720p/480p/360p).
