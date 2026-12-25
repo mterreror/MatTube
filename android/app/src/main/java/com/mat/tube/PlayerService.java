@@ -302,6 +302,15 @@ public class PlayerService extends Service {
         return ctx.getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 0);
     }
 
+    /** Reproducción automática: al terminar pasa al siguiente y, al final de la cola, vuelve a empezar. */
+    static boolean isAutoplayEnabled(Context ctx) {
+        return ctx.getSharedPreferences("mattube", MODE_PRIVATE).getBoolean("autoplay", true);
+    }
+
+    static void setAutoplayEnabled(Context ctx, boolean on) {
+        ctx.getSharedPreferences("mattube", MODE_PRIVATE).edit().putBoolean("autoplay", on).apply();
+    }
+
     /**
      * Altura para calidad Automática. No usa la velocidad del enlace WiFi (siempre alta),
      * sino la velocidad real medida por ExoPlayer en reproducciones anteriores:
@@ -538,15 +547,21 @@ public class PlayerService extends Service {
         return curDur;
     }
 
-    /** Llamado cuando el video termina solo: pasa al siguiente de la cola. */
+    /**
+     * Llamado cuando el video termina solo.
+     * Con Reproducción automática activada: pasa al siguiente de la cola y, si era el último,
+     * vuelve a empezar por el primero (repite la pista/lista y continúa).
+     * Desactivada: se detiene al terminar el video actual.
+     */
     private void onEnded() {
-        if (index + 1 < queue.size()) {
-            playIndex(index + 1);
-        } else {
-            status = "idle";
-            if (player != null) { try { player.stop(); } catch (Throwable ignored) { } }
-            leaveForegroundAndStop();
+        if (isAutoplayEnabled(this) && !queue.isEmpty() && index >= 0) {
+            if (index + 1 < queue.size()) playIndex(index + 1);
+            else playIndex(0);
+            return;
         }
+        status = "idle";
+        if (player != null) { try { player.stop(); } catch (Throwable ignored) { } }
+        leaveForegroundAndStop();
     }
 
     void stopPlayback() {
@@ -604,6 +619,7 @@ public class PlayerService extends Service {
             o.put("hasNext", index >= 0 && index + 1 < queue.size());
             o.put("hasPrev", index > 0);
             o.put("live", curLive);
+            o.put("autoplay", isAutoplayEnabled(this));
             long pos = 0, dur = curDur;
             boolean playing = false, paused = false, buffering = false;
             if (player != null && index >= 0) {

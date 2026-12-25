@@ -159,8 +159,10 @@ public final class Api {
     // -------------------- métodos --------------------
 
     public static String handle(String method, String argsJson) throws Exception {
-        init();
         JSONObject a = (argsJson == null || argsJson.trim().isEmpty()) ? new JSONObject() : new JSONObject(argsJson);
+        // Cuenta de Google (OAuth + YouTube Data API): no necesita inicializar NewPipeExtractor
+        if (method != null && method.startsWith("google")) return Google.handle(method, a);
+        init();
         switch (method) {
             case "search": return search(a.optString("q"), a.optString("page", ""));
             case "next": return next(a.optString("key"));

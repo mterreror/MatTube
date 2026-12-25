@@ -145,6 +145,9 @@ public class MainActivity extends Activity {
                         case "setQuality":
                             getSharedPreferences("mattube", MODE_PRIVATE).edit().putInt("maxHeight", Integer.parseInt(arg.trim())).apply();
                             break;
+                        case "setAutoplay":
+                            PlayerService.setAutoplayEnabled(MainActivity.this, "1".equals(arg.trim()) || "true".equalsIgnoreCase(arg.trim()));
+                            break;
                         default:
                             break;
                     }
@@ -153,9 +156,22 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openUrl(final String url) {
+            if (url == null || url.isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Throwable ignored) { }
+            });
+        }
+
+        @JavascriptInterface
         public String getPrefs() {
             int maxHeight = getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 0);
-            return "{\"maxHeight\":" + maxHeight + "}";
+            boolean autoplay = PlayerService.isAutoplayEnabled(MainActivity.this);
+            return "{\"maxHeight\":" + maxHeight + ",\"autoplay\":" + autoplay + "}";
         }
 
         @JavascriptInterface

@@ -9,8 +9,10 @@ NewPipeExtractor v0.27.2 (extracción) y ExoPlayer 2.19.1 (reproducción).
 android/
   app/src/main/AndroidManifest.xml
   app/src/main/java/com/mat/tube/
-    MainActivity.java       WebView + puente JavaScript (Android.call / playerAction / playerState)
+    App.java                Application (contexto estático para SharedPreferences)
+    MainActivity.java       WebView + puente JavaScript (Android.call / playerAction / playerState / openUrl)
     Api.java                NewPipeExtractor → JSON (search, next, video, playlist, channel, resolve)
+    Google.java             Cuenta de Google: OAuth dispositivo (google.com/device) + YouTube Data API v3
     AndroidDownloader.java  descargador HTTP para el extractor
     PlayerService.java      ExoPlayer + servicio en primer plano + MediaSession + notificación + cola
     PlayerActivity.java     pantalla de video con controles (táctil y D-pad)
@@ -38,4 +40,5 @@ Requiere el Android SDK (build-tools 34, platform android-34) en `%LOCALAPPDATA%
 - **Reproducción**: la WebView llama `Android.playerAction('play', {items, index})`; `PlayerService` resuelve las URLs con `Api.handle('video')`, elige la mejor pista de video `avc1` ≤ calidad máxima y el mejor audio `m4a`, y reproduce video-only + audio con `MergingMediaSource` (los directos usan HLS).
 - **Segundo plano / pantalla apagada**: el servicio es en primer plano (`foregroundServiceType="mediaPlayback"`), con `MediaSession`, notificación con controles y `ExoPlayer` (audio focus + wake lock/wifi lock con `WAKE_LOCK`). Cuando `PlayerActivity` se pausa se suelta la superficie y se desactiva la pista de video: sigue solo el audio.
 - **TV / Fire TV**: `LEANBACK_LAUNCHER`, banner, `uses-feature touchscreen=false`, foco visible y D-pad en el reproductor (OK: pausa; ←/→: ±10 s; arriba/abajo: mostrar/ocultar controles; atrás: sale y el audio sigue).
-- **Datos locales**: suscripciones, playlists e historial en `localStorage`; calidad en `SharedPreferences`.
+- **Datos locales**: suscripciones, playlists e historial en `localStorage`; calidad, Reproducción automática y credenciales/tokens de Google en `SharedPreferences`.
+- **Cuenta de Google (opcional)**: `Google.java` implementa OAuth 2.0 para TV y dispositivos de entrada limitada: `POST oauth2.googleapis.com/device/code` (scope `youtube.readonly`) → muestra el código de usuario y abre `google.com/device` → sondea `oauth2.googleapis.com/token` y guarda el refresh token. Con el access token llama a YouTube Data API v3 (`channels`, `playlists`, `playlistItems`, `videos`, `subscriptions`) y devuelve a la WebView las playlists (con videos, duración y vistas) y las suscripciones, que se guardan en `localStorage` y se refrescan con «Actualizar desde YouTube». El ID y secreto del cliente OAuth (tipo *TVs and Limited Input devices*) se configuran en Ajustes → Cuenta de Google. «Ver más tarde» (WL) y «Me gusta» (LL) no los expone la API de YouTube; el código intenta leerlos y los omite si falla.

@@ -18,16 +18,17 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
 /** Pantalla de reproducción: video (ExoPlayer del servicio) + controles nativos (táctil y D-pad). */
 public class PlayerActivity extends Activity {
     private SurfaceView surfaceView;
-    private LinearLayout bottomBar;
+    private LinearLayout topBar, bottomBar;
     private TextView titleView, timeView, errorView;
     private SeekBar seekBar;
-    private ImageButton playBtn;
+    private ImageButton playBtn, autoBtn;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean dragging = false;
@@ -106,17 +107,33 @@ public class PlayerActivity extends Activity {
         errorView.setVisibility(View.GONE);
         root.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Título arriba
+        // Barra superior: título + toggle de Reproducción automática
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(Color.parseColor("#66000000"));
+        topBar.setPadding(dp(6), 0, dp(6), 0);
+
         titleView = new TextView(this);
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         titleView.setShadowLayer(6, 0, 1, Color.BLACK);
-        titleView.setPadding(dp(18), dp(14), dp(18), dp(14));
+        titleView.setPadding(dp(12), dp(14), dp(6), dp(14));
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        titleView.setBackgroundColor(Color.parseColor("#66000000"));
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        root.addView(titleView, tp);
+        topBar.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        autoBtn = iconBtn(R.drawable.ic_autoplay, 42, v -> {
+            boolean on = !PlayerService.isAutoplayEnabled(this);
+            PlayerService.setAutoplayEnabled(this, on);
+            Toast.makeText(this, on ? "Reproducción automática activada" : "Reproducción automática desactivada", Toast.LENGTH_SHORT).show();
+            refresh();
+            showControlsTemporarily();
+        });
+        autoBtn.setContentDescription("Reproducción automática");
+        topBar.addView(autoBtn);
+
+        root.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
         // Controles abajo
         bottomBar = new LinearLayout(this);
@@ -225,6 +242,11 @@ public class PlayerActivity extends Activity {
             titleView.setText(t);
         }
         playBtn.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+        boolean auto = st.optBoolean("autoplay", true);
+        if (autoBtn != null) {
+            autoBtn.setColorFilter(auto ? Color.parseColor("#FF8A3D") : Color.parseColor("#8D97A9"));
+            autoBtn.setContentDescription(auto ? "Reproducción automática activada" : "Reproducción automática desactivada");
+        }
         long pos = st.optLong("position", 0), dur = st.optLong("duration", 0);
         if (dur <= 0) dur = currentDuration();
         if ("error".equals(status) && !err.isEmpty()) {
@@ -248,7 +270,7 @@ public class PlayerActivity extends Activity {
 
     private void setControlsVisible(boolean visible) {
         controlsVisible = visible;
-        titleView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
         bottomBar.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 

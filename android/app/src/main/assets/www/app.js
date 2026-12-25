@@ -23,6 +23,7 @@ const I = {
   check: '<path d="m5 12 5 5 9-10"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
+  sync: '<path d="M20 11a8 8 0 0 0-14.9-3"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3"/><path d="M20 20v-4h-4"/>',
 };
 
 function ic(name, size = 20) {
@@ -68,16 +69,211 @@ function PAction(action, arg) {
 // ---------- almacenamiento local ----------
 
 // maxHeight: 0 = Automática (la app elige según la conexión); o 1080/720/480/360
-const store = { subs: [], playlists: [], history: [], maxHeight: 0 };
+// autoplay: Reproducción automática (pasa al siguiente y, al final de la cola, vuelve a empezar)
+const store = { subs: [], playlists: [], history: [], maxHeight: 0, autoplay: true };
 try {
   const saved = JSON.parse(localStorage.getItem('mattube_v1') || '{}');
   if (Array.isArray(saved.subs)) store.subs = saved.subs;
   if (Array.isArray(saved.playlists)) store.playlists = saved.playlists;
   if (Array.isArray(saved.history)) store.history = saved.history;
   if (typeof saved.maxHeight === 'number') store.maxHeight = saved.maxHeight;
+  if (typeof saved.autoplay === 'boolean') store.autoplay = saved.autoplay;
 } catch (e) { /* ignore */ }
 function save() {
-  try { localStorage.setItem('mattube_v1', JSON.stringify({ subs: store.subs, playlists: store.playlists, history: store.history, maxHeight: store.maxHeight })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('mattube_v1', JSON.stringify({ subs: store.subs, playlists: store.playlists, history: store.history, maxHeight: store.maxHeight, autoplay: store.autoplay })); } catch (e) { /* ignore */ }
+}
+// Preferencias nativas (las comparte con el reproductor nativo y sus Ajustes)
+function syncPrefs() {
+  try {
+    const p = JSON.parse(Android.getPrefs());
+    if (p && typeof p.maxHeight === 'number') store.maxHeight = p.maxHeight;
+    if (p && typeof p.autoplay === 'boolean') store.autoplay = p.autoplay;
+  } catch (e) { /* ignore */ }
+}
+
+// ---------- cuenta de Google (OAuth dispositivo + YouTube Data API) ----------
+const G = { status: null, login: null, busy: false, error: '', loginSeq: 0 };
+
+async function googleRefreshStatus() {
+  try { G.status = await callApi('googleStatus', {}); } catch (e) { /* ignore */ }
+  return G.status;
+}
+
+async function syncGoogle(opts) {
+  opts = opts || {};
+  if (G.busy) throw new Error('Ya hay una sincronización en curso.');
+  G.busy = true;
+  try {
+    if (!opts.silent) toast('Sincronizando con YouTube…', '', 2200);
+    const res = await callApi('googleSync', {});
+    // Playlists traídas de YouTube (reemplazan a las de Google anteriores; se conservan las guardadas a mano)
+    const pls = (res.playlists || []).map((p) => ({
+      url: p.url || ('https://www.youtube.com/playlist?list=' + p.id),
+      name: p.name || 'Playlist',
+      uploader: p.uploader || '',
+      count: Number(p.count) || (p.items ? p.items.length : 0),
+      thumbnail: p.thumbnail || '',
+      items: (p.items || []).map((v) => ({
+        id: v.id,
+        title: v.title || '',
+        uploader: v.uploader || '',
+        thumbnail: v.thumbnail || thumbOf(v),
+        duration: Number(v.duration) || 0,
+        views: Number(v.views) || 0,
+        live: !!v.live,
+        url: v.url || ('https://www.youtube.com/watch?v=' + v.id),
+      })),
+      next: '',
+      savedAt: Date.now(),
+      google: true,
+    }));
+    const freshUrls = new Set(pls.map((p) => p.url));
+    store.playlists = pls.concat(store.playlists.filter((p) => !p.google && !freshUrls.has(p.url)));
+    // Suscripciones
+    const subs = (res.subscriptions || []).map((s) => ({
+      id: s.id,
+      name: s.name || 'Canal',
+      url: s.url || ('https://www.youtube.com/channel/' + s.id),
+      thumbnail: s.thumbnail || '',
+      google: true,
+    }));
+    const freshSubIds = new Set(subs.map((s) => s.id));
+    store.subs = subs.concat(store.subs.filter((s) => !s.google && !freshSubIds.has(s.id)));
+    save();
+    const st = res.stats || {};
+    const lastStats = (st.playlists || 0) + ' playlists · ' + (st.videos || 0) + ' videos · ' + (st.subscriptions || 0) + ' suscripciones';
+    G.status = Object.assign({}, G.status || {}, { signedIn: true, configured: true, account: res.account || '', lastSync: Date.now(), lastStats: lastStats });
+    return res;
+  } finally {
+    G.busy = false;
+  }
+}
+
+async function syncGoogleFromSettings() {
+  if (G.busy) return;
+  try {
+    const p = syncGoogle({ silent: false });
+    await renderSettings($('#view'));
+    const res = await p;
+    const st = res.stats || {};
+    toast('Actualizado: ' + (st.playlists || 0) + ' playlists, ' + (st.videos || 0) + ' videos y ' + (st.subscriptions || 0) + ' suscripciones', 'ok', 3200);
+  } catch (e) {
+    toast(e.message || String(e), 'error', 5000);
+  }
+  await renderSettings($('#view'));
+}
+
+async function syncGoogleFromPlaylists() {
+  if (!G.status || !G.status.signedIn) { toast('Inicia sesión en Ajustes → Cuenta de Google', '', 3000); go({ name: 'settings' }); return; }
+  if (G.busy) return;
+  const btn = $('#g-sync-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sincronizando…'; }
+  try {
+    const res = await syncGoogle({ silent: true });
+    const st = res.stats || {};
+    toast('Actualizado: ' + (st.playlists || 0) + ' playlists y ' + (st.subscriptions || 0) + ' suscripciones', 'ok', 3000);
+  } catch (e) {
+    toast(e.message || String(e), 'error', 5000);
+  }
+  if (S.view.name === 'playlists') renderPlaylists($('#view'));
+}
+
+async function saveGoogleConfig(silent) {
+  const cidEl = $('#g-client-id'), secEl = $('#g-client-secret');
+  const cid = cidEl ? cidEl.value.trim() : '';
+  const sec = secEl ? secEl.value.trim() : '';
+  if (!cid || !sec) { if (!silent) toast('Escribe el ID de cliente y el secreto OAuth', 'error'); return false; }
+  G.status = await callApi('googleSetConfig', { clientId: cid, clientSecret: sec });
+  return true;
+}
+
+async function googleLogin() {
+  try {
+    G.error = '';
+    if (!(await saveGoogleConfig(false))) return;
+    const r = await callApi('googleLoginStart', {});
+    const token = ++G.loginSeq;
+    G.login = { userCode: r.userCode, verificationUrl: r.verificationUrl, expiresIn: r.expiresIn };
+    await renderSettings($('#view'));
+    callApi('googleLoginWait', {}).then(async (w) => {
+      if (token !== G.loginSeq || !G.login) return;
+      G.login = null;
+      if (w && w.cancelled) { await renderSettings($('#view')); return; }
+      G.status = Object.assign({}, G.status || {}, { signedIn: true, account: G.status && G.status.account });
+      toast('Sesión iniciada. Trayendo tus playlists de YouTube…', 'ok', 2800);
+      try {
+        const res = await syncGoogle({ silent: true });
+        const st = res.stats || {};
+        toast('Listo: ' + (st.playlists || 0) + ' playlists, ' + (st.videos || 0) + ' videos y ' + (st.subscriptions || 0) + ' suscripciones', 'ok', 3600);
+      } catch (e) {
+        toast('Sesión iniciada, pero falló la sincronización: ' + (e.message || e), 'error', 6000);
+      }
+      await renderSettings($('#view'));
+    }).catch(async (e) => {
+      if (token !== G.loginSeq) return;
+      G.login = null;
+      G.error = e.message || String(e);
+      toast('No se pudo iniciar sesión: ' + G.error, 'error', 6000);
+      await renderSettings($('#view'));
+    });
+  } catch (e) {
+    G.error = e.message || String(e);
+    toast(G.error, 'error', 6000);
+    await renderSettings($('#view'));
+  }
+}
+
+async function cancelGoogleLogin() {
+  G.loginSeq++;
+  G.login = null;
+  try { await callApi('googleLoginCancel', {}); } catch (e) { /* ignore */ }
+  await renderSettings($('#view'));
+}
+
+function openGoogleUrl() {
+  if (!G.login || !G.login.verificationUrl) return;
+  try { Android.openUrl(G.login.verificationUrl); } catch (e) { toast(G.login.verificationUrl, '', 4000); }
+}
+
+async function googleLogout() {
+  try { await callApi('googleLogout', {}); } catch (e) { /* ignore */ }
+  G.error = '';
+  G.status = null;
+  await googleRefreshStatus();
+  toast('Sesión de Google cerrada. Tus playlists y suscripciones siguen guardadas.', '', 3600);
+  await renderSettings($('#view'));
+}
+
+function googleCardHtml() {
+  const gs = G.status || {};
+  if (G.login && G.login.userCode) {
+    const url = String(G.login.verificationUrl || 'https://www.google.com/device');
+    const shown = url.replace(/^https?:\/\//, '');
+    return '<div class="card google-card">' +
+      '<div class="g-title">Inicia sesión en Google</div>' +
+      '<p class="g-text">1. Abre <b>' + esc(shown) + '</b> en tu teléfono u otro dispositivo.<br>2. Escribe este código:</p>' +
+      '<div class="g-code">' + esc(G.login.userCode) + '</div>' +
+      '<p class="g-text muted">Esperando que confirmes el acceso en Google…</p>' +
+      '<div class="g-actions"><button class="btn primary" onclick="openGoogleUrl()">Abrir ' + esc(shown) + '</button>' +
+      '<button class="btn small" onclick="cancelGoogleLogin()">Cancelar</button></div>' +
+      (G.error ? '<p class="g-err">' + esc(G.error) + '</p>' : '') + '</div>';
+  }
+  if (gs.signedIn) {
+    const stats = gs.lastStats ? '<div class="note" style="margin:2px 0 0">' + esc(gs.lastStats) + '</div>' : '';
+    return '<div class="card google-card">' +
+      '<div class="g-title">Cuenta de Google</div>' +
+      '<p class="g-text">Sesión iniciada como <b>' + esc(gs.account || 'Tu cuenta') + '</b>.</p>' + stats +
+      '<div class="g-actions"><button class="btn primary" id="g-sync-btn" onclick="syncGoogleFromSettings()"' + (G.busy ? ' disabled' : '') + '>' + ic('sync', 16) + (G.busy ? ' Sincronizando…' : ' Actualizar desde YouTube') + '</button>' +
+      '<button class="btn small danger" onclick="googleLogout()">Cerrar sesión</button></div>' +
+      '<p class="note" style="margin-top:9px">Trae tus playlists y suscripciones de YouTube. Las playlists especiales «Ver más tarde» y «Me gusta» no las expone la API de YouTube.</p></div>';
+  }
+  return '<div class="card google-card">' +
+    '<div class="g-title">Cuenta de Google</div>' +
+    '<p class="g-text">Para traer tus playlists y suscripciones de YouTube, crea un cliente OAuth en Google Cloud (tipo <b>TVs and Limited Input devices</b>, con <b>YouTube Data API v3</b> activada) y pega aquí el <b>ID de cliente</b> y el <b>secreto</b>.</p>' +
+    '<input id="g-client-id" class="g-input" placeholder="ID de cliente OAuth (…apps.googleusercontent.com)" spellcheck="false" autocomplete="off" value="' + esc(gs.clientId || '') + '">' +
+    '<input id="g-client-secret" class="g-input" placeholder="Secreto de cliente OAuth" spellcheck="false" autocomplete="off" value="' + esc(gs.clientSecret || '') + '">' +
+    '<div class="g-actions"><button class="btn primary" onclick="googleLogin()">Iniciar sesión con Google</button></div>' +
+    (G.error ? '<p class="g-err">' + esc(G.error) + '</p>' : '') + '</div>';
 }
 
 // ---------- formato ----------
@@ -411,15 +607,22 @@ async function moreChannel() {
 
 // ---------- playlists ----------
 
-function renderPlaylists(view) {
-  let html = '<div class="page-head"><h1>Playlists</h1></div>';
+async function renderPlaylists(view) {
+  if (!G.status) await googleRefreshStatus();
+  const signed = !!(G.status && G.status.signedIn);
+  const action = signed
+    ? '<button class="btn small" id="g-sync-btn" onclick="syncGoogleFromPlaylists()"' + (G.busy ? ' disabled' : '') + '>' + ic('sync', 15) + ' Actualizar desde YouTube</button>'
+    : '<button class="btn small" onclick="go({name:\'settings\'})">' + ic('sync', 15) + ' Cuenta de Google</button>';
+  let html = '<div class="page-head"><h1>Playlists</h1><div class="head-actions">' + action + '</div></div>';
   html += '<form class="input-row" onsubmit="addPlaylistSubmit(event)"><input id="pl-url" placeholder="Pega un enlace de playlist de YouTube" spellcheck="false"><button class="btn primary" type="submit">Agregar</button></form>';
   if (store.playlists.length) {
-    html += '<div class="grid">' + store.playlists.map((p, i) => cardHtml({ title: p.name || 'Playlist', thumbnail: p.thumbnail || '', uploader: (p.uploader || '') + ' · ' + ((p.items && p.items.length) || 0) + ' videos' }, 'openSavedPl(' + i + ')')).join('') + '</div>';
+    html += '<div class="grid">' + store.playlists.map((p, i) => cardHtml({ title: p.name || 'Playlist', thumbnail: p.thumbnail || '', uploader: (p.google ? 'YouTube · ' : '') + (p.uploader || '') + ' · ' + ((p.items && p.items.length) || 0) + ' videos' }, 'openSavedPl(' + i + ')')).join('') + '</div>';
   } else {
-    html += '<div class="empty"><h2>Sin playlists guardadas</h2><p>Pega arriba el enlace de una playlist pública o no listada de YouTube.</p></div>';
+    html += '<div class="empty"><h2>Sin playlists guardadas</h2><p>Inicia sesión con tu Cuenta de Google en Ajustes para traer tus playlists de YouTube, o pega arriba el enlace de una playlist pública.</p></div>';
   }
-  html += '<p class="note">Las playlists se guardan en este dispositivo. La sincronización con tu cuenta de Google está disponible en la versión de escritorio.</p>';
+  html += '<p class="note">' + (signed
+    ? 'Playlists de tu cuenta de YouTube y playlists guardadas en este dispositivo. Pulsa «Actualizar desde YouTube» para traer cambios.'
+    : 'Conecta tu Cuenta de Google en Ajustes para traer tus playlists y suscripciones de YouTube. También puedes guardar playlists pegando su enlace.') + '</p>';
   view.innerHTML = html;
 }
 async function addPlaylistSubmit(ev) {
@@ -527,13 +730,18 @@ function clearHistory() { store.history = []; save(); render(); toast('Historial
 
 // ---------- ajustes ----------
 
-function renderSettings(view) {
+async function renderSettings(view) {
+  syncPrefs();
+  await googleRefreshStatus();
   let html = '<div class="page-head"><div><h1>Ajustes</h1><div class="sub">MatTube v' + esc(VERSION) + ' · Android</div></div></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Calidad de video</div><div class="note" style="margin:2px 0 0">Automática usa 720p en WiFi y 480p en datos, sube a 1080p si la conexión aguanta y baja sola si hay cortes (recomendada). También puedes fijar 1080p, 720p, 480p o 360p. Se aplica al próximo video.</div></div>' +
     '<select onchange="setQuality(this.value)">' + [[0, 'Automática'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map((o) => '<option value="' + o[0] + '"' + (Number(store.maxHeight) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>';
+  html += '<div class="settings-row"><div style="flex:1 1 220px;min-width:0"><div style="font-weight:600">Reproducción automática</div><div class="note" style="margin:2px 0 0">Al terminar un video pasa al siguiente; si es el último, vuelve a empezar la lista (o repite la pista si es una sola). Si lo desactivas, se detiene al terminar. También puedes cambiarlo con el botón de la barra superior del reproductor.</div></div>' +
+    '<button class="switch' + (store.autoplay ? ' on' : '') + '" type="button" role="switch" aria-checked="' + (store.autoplay ? 'true' : 'false') + '" aria-label="Reproducción automática" onclick="toggleAutoplay()"><span></span></button></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Versión</div><div class="note" style="margin:2px 0 0">MatTube v' + esc(VERSION) + ' (Android · móvil, tableta y Fire TV)</div></div></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Reproducción en segundo plano</div><div class="note" style="margin:2px 0 0">El audio sigue con la pantalla apagada o en otras apps. Usa los controles de la notificación o del reproductor.</div></div></div>';
-  html += '<p class="note">MatTube es una app personal sin publicidades: usa NewPipeExtractor y ExoPlayer, no el reproductor oficial de YouTube. No es una app oficial de YouTube. La cuenta de Google y su sincronización están disponibles en la versión de escritorio.</p>';
+  html += '<div class="section-title" style="margin-top:18px">Cuenta de Google</div>' + googleCardHtml();
+  html += '<p class="note">MatTube es una app personal sin publicidades: usa NewPipeExtractor y ExoPlayer, no el reproductor oficial de YouTube. No es una app oficial de YouTube.</p>';
   view.innerHTML = html;
 }
 function setQuality(v) {
@@ -542,6 +750,13 @@ function setQuality(v) {
   save();
   try { Android.playerAction('setQuality', String(store.maxHeight)); } catch (e) { /* ignore */ }
   toast('Calidad guardada', 'ok', 1800);
+}
+function toggleAutoplay() {
+  store.autoplay = !store.autoplay;
+  save();
+  try { Android.playerAction('setAutoplay', store.autoplay ? '1' : '0'); } catch (e) { /* ignore */ }
+  renderSettings($('#view'));
+  toast('Reproducción automática ' + (store.autoplay ? 'activada' : 'desactivada'), 'ok', 1700);
 }
 
 // ---------- mini reproductor ----------
@@ -588,10 +803,7 @@ window.addEventListener('DOMContentLoaded', function () {
   $('#ver-side').textContent = 'v' + VERSION;
   $('#ver-top').textContent = 'v' + VERSION;
   $('#search-form').addEventListener('submit', function (e) { e.preventDefault(); doSearch($('#q').value); });
-  try {
-    const p = JSON.parse(Android.getPrefs());
-    if (p && typeof p.maxHeight === 'number') store.maxHeight = p.maxHeight;
-  } catch (e) { /* ignore */ }
+  syncPrefs();
   $('#mini-thumb').onclick = function () { PAction('open'); };
   $('#mini-title').onclick = function () { PAction('open'); };
   $('#mini-toggle').onclick = function () { PAction('toggle'); };
