@@ -5,88 +5,92 @@
 <title>MatTube — Guía de instalación y uso</title>
 <style>
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  @page { size: A4; margin: 0; }
+  /* Tamaño CARTA (8.5 x 11 in = 215.9 x 279.4 mm). El margen se aplica con el padding de .page. */
+  @page { size: 8.5in 11in; margin: 0; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", system-ui, sans-serif; color: #1a2233; font-size: 11.2pt; line-height: 1.5; background: #fff; }
-  .page { width: 210mm; height: 297mm; padding: 15mm 16mm 13mm; position: relative; overflow: hidden; page-break-after: always; background: #fff; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: #1a2233; font-size: 10.3pt; line-height: 1.38; background: #fff; }
+  .page { width: 8.5in; height: 11in; padding: 12.5mm 14.5mm 11mm; position: relative; overflow: hidden; page-break-after: always; background: #fff; }
   .page:last-child { page-break-after: auto; }
 
   /* portada */
-  .cover { background: linear-gradient(150deg, #0b0e15 0%, #121a2b 48%, #2a1418 100%); color: #fff; padding: 22mm 18mm 16mm; display: flex; flex-direction: column; }
-  .cover .glow { position: absolute; right: -70mm; top: -60mm; width: 180mm; height: 180mm; border-radius: 50%; background: radial-gradient(circle, rgba(255,93,77,.38), transparent 62%); }
-  .cover .glow2 { position: absolute; left: -60mm; bottom: -80mm; width: 170mm; height: 170mm; border-radius: 50%; background: radial-gradient(circle, rgba(70,120,255,.22), transparent 62%); }
-  .brand { display: flex; align-items: center; gap: 14px; position: relative; z-index: 1; }
-  .logo { width: 62px; height: 62px; border-radius: 19px; background: linear-gradient(135deg, #ff5d4d, #ff8a3d); display: grid; place-items: center; box-shadow: 0 12px 30px rgba(255,93,77,.45); }
-  .brand-name { font-size: 34pt; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+  .cover { background: linear-gradient(150deg, #0b0e15 0%, #121a2b 48%, #2a1418 100%); color: #fff; padding: 18mm 16mm 11mm; display: flex; flex-direction: column; }
+  .cover .glow { position: absolute; right: -70mm; top: -60mm; width: 170mm; height: 170mm; border-radius: 50%; background: radial-gradient(circle, rgba(255,93,77,.38), transparent 62%); }
+  .cover .glow2 { position: absolute; left: -60mm; bottom: -80mm; width: 160mm; height: 160mm; border-radius: 50%; background: radial-gradient(circle, rgba(70,120,255,.22), transparent 62%); }
+  .brand { display: flex; align-items: center; gap: 13px; position: relative; z-index: 1; }
+  .logo { width: 58px; height: 58px; border-radius: 18px; background: linear-gradient(135deg, #ff5d4d, #ff8a3d); display: grid; place-items: center; box-shadow: 0 12px 30px rgba(255,93,77,.45); }
+  .brand-name { font-size: 31pt; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
   .brand-name span { color: #ff7a5c; }
-  .brand-ver { margin-top: 4px; color: #9aa6bd; font-size: 12pt; font-weight: 600; letter-spacing: .08em; }
-  .cover h1 { position: relative; z-index: 1; margin: 16mm 0 0; font-size: 31pt; line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; }
-  .cover h1 em { font-style: normal; background: linear-gradient(90deg, #ff8a70, #ffb85c); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .cover .lead { position: relative; z-index: 1; margin: 7mm 0 0; font-size: 13pt; color: #c7d0e0; max-width: 160mm; }
-  .chips { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8mm; }
-  .chip { border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); border-radius: 999px; padding: 6px 13px; font-size: 10.5pt; font-weight: 600; color: #e9eef7; }
+  .brand-ver { margin-top: 4px; color: #9aa6bd; font-size: 11pt; font-weight: 600; letter-spacing: .08em; }
+  .cover h1 { position: relative; z-index: 1; margin: 13mm 0 0; font-size: 28pt; line-height: 1.14; font-weight: 800; letter-spacing: -0.02em; }
+  .cover h1 em { font-style: normal; color: #ffae5e; }
+  .cover .lead { position: relative; z-index: 1; margin: 6mm 0 0; font-size: 12pt; color: #c7d0e0; max-width: 165mm; line-height: 1.45; }
+  .chips { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6mm; }
+  .chip { border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); border-radius: 999px; padding: 5px 12px; font-size: 10pt; font-weight: 600; color: #e9eef7; }
 
-  .code-box { position: relative; z-index: 1; margin-top: 12mm; background: linear-gradient(135deg, rgba(255,93,77,.2), rgba(255,138,61,.1)); border: 1.5px solid rgba(255,138,61,.55); border-radius: 20px; padding: 9mm 10mm; }
-  .code-label { font-size: 11pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #ffb38a; }
-  .code { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 52pt; font-weight: 800; letter-spacing: .12em; color: #fff; margin-top: 3mm; line-height: 1; }
-  .code-hint { margin-top: 4mm; font-size: 12pt; color: #dbe2ef; }
+  .code-box { position: relative; z-index: 1; margin-top: 9mm; background: linear-gradient(135deg, rgba(255,93,77,.2), rgba(255,138,61,.1)); border: 1.5px solid rgba(255,138,61,.55); border-radius: 18px; padding: 7mm 9mm; }
+  .code-label { font-size: 10.5pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #ffb38a; }
+  .code { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 46pt; font-weight: 800; letter-spacing: .12em; color: #fff; margin-top: 2.5mm; line-height: 1; }
+  .code-hint { margin-top: 3.5mm; font-size: 11pt; color: #dbe2ef; line-height: 1.5; }
   .code-hint b { color: #fff; }
 
-  .cover .urls { position: relative; z-index: 1; margin-top: auto; border-top: 1px solid rgba(255,255,255,.14); padding-top: 6mm; font-size: 10.8pt; color: #b9c3d6; }
-  .cover .urls div { margin: 2mm 0; }
-  .cover .urls b { color: #fff; display: inline-block; width: 32mm; }
-  .cover .urls .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; color: #ffd2c2; word-break: break-all; }
+  .cover .urls { position: relative; z-index: 1; margin-top: auto; border-top: 1px solid rgba(255,255,255,.14); padding-top: 4.5mm; font-size: 9.9pt; color: #b9c3d6; }
+  .cover .urls div { margin: 1.6mm 0; line-height: 1.4; }
+  .cover .urls b { color: #fff; display: inline-block; width: 30mm; }
+  .cover .urls .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 9.3pt; color: #ffd2c2; word-break: break-all; }
 
   /* páginas interiores */
-  .kicker { display: inline-block; font-size: 9.5pt; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: #e5483a; margin-bottom: 3mm; }
-  h2 { margin: 0 0 5mm; font-size: 21pt; font-weight: 800; letter-spacing: -0.02em; color: #0f1522; line-height: 1.15; }
-  h3 { margin: 6mm 0 3mm; font-size: 13pt; font-weight: 700; color: #0f1522; display: flex; align-items: center; gap: 8px; }
-  h3 .dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: linear-gradient(135deg, #ff5d4d, #ff8a3d); color: #fff; font-size: 10pt; font-weight: 800; flex: 0 0 auto; }
-  p { margin: 0 0 3mm; }
+  .kicker { display: inline-block; font-size: 9pt; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: #e5483a; margin-bottom: 2mm; }
+  h2 { margin: 0 0 3.2mm; font-size: 19pt; font-weight: 800; letter-spacing: -0.02em; color: #0f1522; line-height: 1.15; }
+  h3 { margin: 2.9mm 0 1.7mm; font-size: 12pt; font-weight: 700; color: #0f1522; display: flex; align-items: center; gap: 7px; }
+  h3 .dot { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg, #ff5d4d, #ff8a3d); color: #fff; font-size: 9.5pt; font-weight: 800; flex: 0 0 auto; }
+  p { margin: 0 0 2.4mm; }
   .muted { color: #5d6a80; }
-  .small { font-size: 9.8pt; }
+  .small { font-size: 9.3pt; }
   .mono { font-family: "Cascadia Mono", Consolas, monospace; }
 
-  .card { border: 1px solid #dde3ee; border-radius: 14px; padding: 5mm 6mm; margin: 0 0 5mm; background: #f8fafd; }
+  .card { border: 1px solid #dde3ee; border-radius: 13px; padding: 3mm 4.4mm; margin: 0 0 3.2mm; background: #f8fafd; }
   .card.accent { border-color: #ffc9b8; background: #fff6f2; }
   .card.dark { background: #0f1522; border-color: #0f1522; color: #e7ecf5; }
   .card.dark b { color: #fff; }
   .card.dark .k { color: #ffb38a; }
+  .card p { margin: 0 0 1.5mm; }
 
   ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: st; }
-  ol.steps > li { counter-increment: st; position: relative; padding: 0 0 4mm 12mm; margin: 0; }
-  ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: -1px; width: 8.2mm; height: 8.2mm; border-radius: 50%; background: linear-gradient(135deg, #ff5d4d, #ff8a3d); color: #fff; font-weight: 800; font-size: 10pt; display: grid; place-items: center; }
+  ol.steps > li { counter-increment: st; position: relative; padding: 0 0 1.8mm 10.5mm; margin: 0; }
+  ol.steps > li::before { content: counter(st); position: absolute; left: 0; top: -0.5px; width: 7.4mm; height: 7.4mm; border-radius: 50%; background: linear-gradient(135deg, #ff5d4d, #ff8a3d); color: #fff; font-weight: 800; font-size: 9.5pt; display: grid; place-items: center; }
   ol.steps > li b { color: #0f1522; }
   ul.ticks { margin: 0; padding: 0; list-style: none; }
-  ul.ticks li { position: relative; padding-left: 7mm; margin-bottom: 2.2mm; }
-  ul.ticks li::before { content: ""; position: absolute; left: 0; top: 1.6mm; width: 3.6mm; height: 3.6mm; border-radius: 50%; background: #ff5d4d; }
+  ul.ticks li { position: relative; padding-left: 6mm; margin-bottom: 1.4mm; line-height: 1.38; overflow-wrap: anywhere; }
+  ul.ticks li::before { content: ""; position: absolute; left: 0; top: 1.5mm; width: 3.2mm; height: 3.2mm; border-radius: 50%; background: #ff5d4d; }
   ul.ticks li b { color: #0f1522; }
+  .card.dark ul.ticks li b { color: #fff; }
 
-  table.keys { width: 100%; border-collapse: collapse; margin: 0 0 4mm; }
-  table.keys td { padding: 2.6mm 3mm; border-bottom: 1px solid #e3e8f1; vertical-align: middle; }
-  table.keys td:first-child { width: 34mm; }
+  table.keys { width: 100%; border-collapse: collapse; margin: 0 0 2.4mm; }
+  table.keys td { padding: 1.5mm 2.5mm; border-bottom: 1px solid #e3e8f1; vertical-align: middle; }
+  table.keys td:first-child { width: 32mm; }
   table.keys tr:last-child td { border-bottom: none; }
-  .key { display: inline-block; min-width: 22px; padding: 2px 8px; border-radius: 7px; border: 1.5px solid #b8c2d4; border-bottom-width: 3px; background: #fff; font-family: "Cascadia Mono", Consolas, monospace; font-weight: 700; font-size: 9.5pt; color: #1a2233; text-align: center; margin-right: 3px; }
+  .key { display: inline-block; min-width: 21px; padding: 1.5px 7px; border-radius: 7px; border: 1.5px solid #b8c2d4; border-bottom-width: 3px; background: #fff; font-family: "Cascadia Mono", Consolas, monospace; font-weight: 700; font-size: 8.8pt; color: #1a2233; text-align: center; margin-right: 3px; }
 
-  .two { display: flex; gap: 6mm; }
-  .two > div { flex: 1 1 0; }
+  .two { display: flex; gap: 5mm; }
+  .two > div { flex: 1 1 0; min-width: 0; }
 
-  .callout { display: flex; gap: 4mm; align-items: flex-start; border-radius: 12px; padding: 4mm 5mm; margin: 0 0 4mm; border: 1px solid #ffe0a8; background: #fff9ec; }
-  .callout .ic { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; background: #f5a623; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 10.5pt; margin-top: 0.5mm; }
+  .callout { display: flex; gap: 3.5mm; align-items: flex-start; border-radius: 12px; padding: 3mm 4.2mm; margin: 0 0 3.2mm; border: 1px solid #ffe0a8; background: #fff9ec; line-height: 1.4; }
+  .callout .ic { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; background: #f5a623; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 10pt; margin-top: 0.3mm; }
   .callout.blue { border-color: #c7dcff; background: #f1f6ff; }
   .callout.blue .ic { background: #3f7ae0; }
 
-  .simple-table { width: 100%; border-collapse: collapse; font-size: 10.3pt; margin: 0 0 4mm; }
-  .simple-table th { text-align: left; padding: 2.4mm 3mm; background: #0f1522; color: #fff; font-size: 9.5pt; letter-spacing: .04em; text-transform: uppercase; }
-  .simple-table th:first-child { border-radius: 9px 0 0 9px; }
+  .simple-table { width: 100%; border-collapse: collapse; font-size: 9.3pt; margin: 0 0 3mm; table-layout: fixed; }
+  .simple-table th { text-align: left; padding: 1.6mm 2.6mm; background: #0f1522; color: #fff; font-size: 8.6pt; letter-spacing: .04em; text-transform: uppercase; }
+  .simple-table th:first-child { border-radius: 9px 0 0 9px; width: 47mm; }
   .simple-table th:last-child { border-radius: 0 9px 9px 0; }
-  .simple-table td { padding: 2.6mm 3mm; border-bottom: 1px solid #e3e8f1; vertical-align: top; }
-  .simple-table td:first-child { font-weight: 700; color: #0f1522; width: 46mm; }
+  .simple-table td { padding: 1.5mm 2.6mm; border-bottom: 1px solid #e3e8f1; vertical-align: middle; line-height: 1.34; overflow-wrap: anywhere; }
+  .simple-table td:first-child { font-weight: 700; color: #0f1522; }
 
-  .footer { position: absolute; left: 16mm; right: 16mm; bottom: 8mm; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e3e8f1; padding-top: 2.5mm; font-size: 8.8pt; color: #7a869b; }
+  .footer { position: absolute; left: 14.5mm; right: 14.5mm; bottom: 6.5mm; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e3e8f1; padding-top: 2.2mm; font-size: 8.2pt; color: #7a869b; }
   .footer b { color: #e5483a; }
-  .cover .footer { position: relative; left: 0; right: 0; bottom: 0; margin-top: 8mm; border-top: 1px solid rgba(255,255,255,.14); color: #9aa6bd; }
+  .cover .footer { position: relative; left: 0; right: 0; bottom: 0; margin-top: 6mm; border-top: 1px solid rgba(255,255,255,.14); color: #9aa6bd; }
   .cover .footer b { color: #ff8a70; }
+
 </style>
 </head>
 <body>
@@ -188,7 +192,7 @@
   <h2>Reproducir, listas y segundo plano</h2>
 
   <h3><span class="dot">1</span> Pantalla principal</h3>
-  <p>En <b>vertical</b> la navegación está en la barra de abajo (Inicio, Suscripciones, Playlists, Historial, Ajustes). En <b>horizontal</b>, tableta o TV pasa a una barra lateral y una cuadrícula de tarjetas. La versión (<b>v0.5.0</b>) aparece debajo del nombre de la app.</p>
+  <p>En <b>vertical</b> la navegación está en la barra de abajo (Inicio, Suscripciones, Playlists, Historial, Ajustes); en <b>horizontal</b>, tableta o TV usa barra lateral y cuadrícula de tarjetas. La versión (<b>v0.5.0</b>) aparece debajo del nombre.</p>
 
   <h3><span class="dot">2</span> Buscar y reproducir</h3>
   <ol class="steps">
@@ -218,10 +222,10 @@
 
   <h3><span class="dot">5</span> Suscripciones, playlists e historial</h3>
   <div class="two">
-    <div class="card"><b>Suscribirse</b><ul class="ticks" style="margin-top:2mm"><li>En el video pulsa <b>Suscribirse</b>, o</li><li>En la pestaña Suscripciones pega el enlace del canal (<span class="mono">youtube.com/@nombre</span> o <span class="mono">/channel/UC…</span>).</li><li>Los canales siguen apareciendo en Inicio.</li></ul></div>
+    <div class="card"><b>Suscribirse</b><ul class="ticks" style="margin-top:2mm"><li>En el video pulsa <b>Suscribirse</b>, o</li><li>En Suscripciones pega el enlace del canal (<span class="mono">youtube.com/@nombre</span> o <span class="mono">/channel/UC…</span>).</li><li>Los canales aparecen en Inicio.</li></ul></div>
     <div class="card"><b>Playlists</b><ul class="ticks" style="margin-top:2mm"><li>Pestaña <b>Playlists → Agregar</b> y pega un enlace de playlist.</li><li>Pulsa <b>Guardar</b> y luego <b>Reproducir todo</b>.</li><li>“Cargar más” trae más videos de la lista.</li></ul></div>
   </div>
-  <p class="small muted">En <b>Historial</b> ves lo que reprodujiste y puedes vaciarlo. En <b>Ajustes</b> eliges la calidad de video: <b>Automática</b> (recomendada: elige la mejor según tu conexión y evita pausas) o fija (1080p, 720p, 480p o 360p). Se aplica al siguiente video.</p>
+  <p class="small muted" style="margin-top:1.6mm">En <b>Historial</b> ves lo que reprodujiste y puedes vaciarlo. En <b>Ajustes</b> eliges la calidad: <b>Automática</b> (recomendada: elige la mejor según tu conexión y evita pausas) o fija (1080p, 720p, 480p, 360p); se aplica al siguiente video.</p>
 
   <div class="footer"><span><b>MatTube</b> v0.5.0 · Uso</span><span>Página 3</span></div>
 </section>
@@ -237,7 +241,7 @@
       <ul class="ticks">
         <li><b>“Aplicación no instalada”:</b> desinstala cualquier MatTube anterior y vuelve a instalar; verifica que el archivo descargado pese ~4 MB.</li>
         <li><b>No aparece en Fire TV:</b> busca MatTube en la fila <b>Tus apps</b> o en Ajustes → Aplicaciones → Administrar apps instaladas. Comprueba que Downloader tenga permiso de “Instalar apps desconocidas”.</li>
-        <li><b>El código no descarga:</b> verifica que sea <b>6014415</b> (enlace corto http://aftv.news/6014415); si persiste, escribe la URL de descarga directa https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk en Downloader.</li>
+        <li><b>El código no descarga:</b> verifica que sea <b>6014415</b> (o usa el enlace corto <span class="mono">http://aftv.news/6014415</span>); si persiste, escribe la URL de descarga directa de la tabla de enlaces en Downloader.</li>
       </ul>
     </div>
     <div>
@@ -252,15 +256,15 @@
   </div>
 
   <h3><span class="dot">↻</span> Actualizaciones</h3>
-  <p>Las versiones nuevas se publican en <span class="mono">github.com/mterreror/MatTube/releases</span>. Descarga el nuevo APK (o usa el nuevo código de Downloader si lo hay) e instálalo encima: se conservan tus suscripciones, playlists e historial. La versión actual es <b>0.5.0</b> y se muestra siempre debajo del nombre de MatTube.</p>
+  <p>Las versiones nuevas se publican en <span class="mono">github.com/mterreror/MatTube/releases</span>. Descarga el nuevo APK (o usa el nuevo código de Downloader si lo hay) e instálalo encima: se conservan tus suscripciones, playlists e historial. La versión actual es <b>0.5.0</b>, visible debajo del nombre de MatTube.</p>
 
   <h3><span class="dot">i</span> Notas y límites</h3>
   <div class="card">
     <ul class="ticks">
-      <li><b>Cuenta de Google:</b> en Android v1 no hay inicio de sesión. Tus suscripciones, playlists e historial se guardan solo en el dispositivo. En la versión de escritorio (Windows) sí existe “Cuenta de Google” con <b>Actualizar desde YouTube</b> y <b>Cerrar sesión</b> para desvincular.</li>
+      <li><b>Cuenta de Google:</b> en Android no hay inicio de sesión; tus suscripciones, playlists e historial quedan solo en el dispositivo. En escritorio (Windows) sí existe “Cuenta de Google” con <b>Actualizar desde YouTube</b> y <b>Cerrar sesión</b>.</li>
       <li><b>Requisitos:</b> Android 5.1 (API 22) o superior · Fire OS 5 o superior · conexión a internet.</li>
       <li><b>App no oficial:</b> MatTube es una app personal para ver videos sin publicidades; no está afiliada a YouTube ni a Google. La disponibilidad de videos y la extracción dependen de YouTube.</li>
-      <li><b>Seguridad:</b> el APK está firmado con una clave propia del proyecto (no es de Google Play). Android puede mostrar un aviso la primera vez; es normal al instalar desde fuera de la tienda.</li>
+      <li><b>Seguridad:</b> el APK está firmado con una clave propia del proyecto (no es de Google Play). Android puede avisar la primera vez; es normal fuera de la tienda.</li>
     </ul>
   </div>
 
@@ -268,10 +272,10 @@
   <table class="simple-table">
     <tr><th>Recurso</th><th>Dónde</th></tr>
     <tr><td>Código de Downloader</td><td><b style="font-size:12pt">6014415</b> (en la app Downloader, campo de URL → Go)</td></tr>
-    <tr><td>Enlace corto (Downloader)</td><td class="mono" style="font-size:9.4pt">http://aftv.news/6014415</td></tr>
-    <tr><td>Descarga directa del APK</td><td class="mono" style="font-size:9.4pt">https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk</td></tr>
-    <tr><td>Repositorio y releases</td><td class="mono" style="font-size:9.4pt">https://github.com/mterreror/MatTube</td></tr>
-    <tr><td>Release actual</td><td class="mono" style="font-size:9.4pt">https://github.com/mterreror/MatTube/releases/tag/v0.5.0</td></tr>
+    <tr><td>Enlace corto</td><td class="mono" style="font-size:8.9pt">http://aftv.news/6014415</td></tr>
+    <tr><td>Descarga directa del APK</td><td class="mono" style="font-size:8.9pt">https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk</td></tr>
+    <tr><td>Repositorio y releases</td><td class="mono" style="font-size:8.9pt">https://github.com/mterreror/MatTube</td></tr>
+    <tr><td>Release actual</td><td class="mono" style="font-size:8.9pt">https://github.com/mterreror/MatTube/releases/tag/v0.5.0</td></tr>
   </table>
 
   <div class="footer"><span><b>MatTube</b> v0.5.0 · Ayuda</span><span>Página 4</span></div>
