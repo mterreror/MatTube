@@ -91,6 +91,86 @@ public class PlayerService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
+    // Precarga del siguiente video (cambio de pista sin pausa): un segundo ExoPlayer bufferea
+    // el siguiente mientras termina el actual. Se empieza ~30 s antes del final.
+    private static final long PRELOAD_LEAD_MS = 30000L;
+    private ExoPlayer preloadPlayer = null;
+    private DefaultBandwidthMeter preloadBandwidthMeter = null;
+    private int preloadedIndex = -1;
+    private int preloadToken = -1;
+    private int preloadHeight = 0;
+    private boolean preloading = false;
+    private int preloadGen = 0;
+
+    private final Runnable preloadTicker = new Runnable() {
+        @Override public void run() {
+            try { checkPreload(); } catch (Throwable ignored) { }
+            main.postDelayed(this, 1000);
+        }
+    };
+
+    /** Oyente del reproductor activo (se quita del viejo y se pone en el precargado al cambiar de pista). */
+    private final Player.Listener playerListener = new Player.Listener() {
+        @Override public void onPlaybackStateChanged(int state) {
+            int prev = lastPlaybackState;
+            lastPlaybackState = state;
+            if (state == Player.STATE_READY) {
+                freshPrepared = false;
+                suppressRebuffer = false;
+                status = "playing";
+                long d = player.getDuration();
+                if (curDur <= 0 && d > 0 && d != C.TIME_UNSET) curDur = d;
+            } else if (state == Player.STATE_BUFFERING) {
+                // READY -> BUFFERING: se quedó sin datos a mitad de reproducción.
+                // Si tarda más de 1,5 s y la calidad es Automática, baja de resolución y recarga.
+                if (prev == Player.STATE_READY && !freshPrepared && !suppressRebuffer) scheduleAutoDowngrade();
+            } else if (state == Player.STATE_ENDED) {
+                onEnded();
+            }
+            updateMediaSession();
+            updateNotification();
+        }
+
+        @Override public void onIsPlayingChanged(boolean isPlaying) {
+            updateMediaSession();
+            updateNotification();
+        }
+
+        @Override public void onPlayerError(PlaybackException error) {
+            if (error != null && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                try {
+                    player.seekToDefaultPosition();
+                    player.prepare();
+                    return;
+                } catch (Throwable ignored) { }
+            }
+            // Reintento automático: muchas veces el primer enlace de YouTube responde 403/HTTP
+            // y al volver a resolver el video (URLs frescas) sí reproduce.
+            if (retryCount < 2 && index >= 0 && !"idle".equals(status)) {
+                retryCount++;
+                status = "loading";
+                errorMsg = "";
+                updateNotification();
+                updateMediaSession();
+                final int at = index;
+                final int token = playToken;
+                main.postDelayed(() -> {
+                    if (token == playToken && index == at && !"idle".equals(status)) playIndexInternal(at);
+                }, 1000);
+                return;
+            }
+            status = "error";
+            String name = error != null ? error.getErrorCodeName() : "ERROR";
+            if (name.contains("BAD_HTTP_STATUS") || name.startsWith("ERROR_CODE_IO")) {
+                errorMsg = "No se pudo reproducir (error de red o HTTP del servidor de video). Prueba de nuevo o cambia la calidad en Ajustes.";
+            } else {
+                errorMsg = "No se pudo reproducir (" + name + "). Prueba de nuevo.";
+            }
+            updateNotification();
+            updateMediaSession();
+        }
+    };
+
     /** Muestrea cada 10 s la velocidad real de descarga que mide ExoPlayer (no la del enlace WiFi). */
     private final Runnable bwSampler = new Runnable() {
         @Override public void run() {
@@ -112,84 +192,11 @@ public class PlayerService extends Service {
         super.onCreate();
         instance = this;
         createChannel();
-        // Búfer: arranca cuando hay 8 s cargados (antes 3 s -> se pausaba a los pocos segundos),
-        // tras un corte espera 16 s antes de reanudar; almacena hasta 45 s (tope 90 s).
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(45000, 90000, 8000, 16000)
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build();
         bandwidthMeter = new DefaultBandwidthMeter.Builder(this).build();
-        player = new ExoPlayer.Builder(this)
-                .setLoadControl(loadControl)
-                .setBandwidthMeter(bandwidthMeter)
-                .build();
+        player = newPlayer(bandwidthMeter);
+        player.addListener(playerListener);
         main.postDelayed(bwSampler, 12000);
-        AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build();
-        player.setAudioAttributes(attrs, true);
-        player.setHandleAudioBecomingNoisy(true);
-        player.addListener(new Player.Listener() {
-            @Override public void onPlaybackStateChanged(int state) {
-                int prev = lastPlaybackState;
-                lastPlaybackState = state;
-                if (state == Player.STATE_READY) {
-                    freshPrepared = false;
-                    suppressRebuffer = false;
-                    status = "playing";
-                    long d = player.getDuration();
-                    if (curDur <= 0 && d > 0 && d != C.TIME_UNSET) curDur = d;
-                } else if (state == Player.STATE_BUFFERING) {
-                    // READY -> BUFFERING: se quedó sin datos a mitad de reproducción.
-                    // Si tarda más de 1,5 s y la calidad es Automática, baja de resolución y recarga.
-                    if (prev == Player.STATE_READY && !freshPrepared && !suppressRebuffer) scheduleAutoDowngrade();
-                } else if (state == Player.STATE_ENDED) {
-                    onEnded();
-                }
-                updateMediaSession();
-                updateNotification();
-            }
-
-            @Override public void onIsPlayingChanged(boolean isPlaying) {
-                updateMediaSession();
-                updateNotification();
-            }
-
-            @Override public void onPlayerError(PlaybackException error) {
-                if (error != null && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    try {
-                        player.seekToDefaultPosition();
-                        player.prepare();
-                        return;
-                    } catch (Throwable ignored) { }
-                }
-                // Reintento automático: muchas veces el primer enlace de YouTube responde 403/HTTP
-                // y al volver a resolver el video (URLs frescas) sí reproduce.
-                if (retryCount < 2 && index >= 0 && !"idle".equals(status)) {
-                    retryCount++;
-                    status = "loading";
-                    errorMsg = "";
-                    updateNotification();
-                    updateMediaSession();
-                    final int at = index;
-                    final int token = playToken;
-                    main.postDelayed(() -> {
-                        if (token == playToken && index == at && !"idle".equals(status)) playIndexInternal(at);
-                    }, 1000);
-                    return;
-                }
-                status = "error";
-                String name = error != null ? error.getErrorCodeName() : "ERROR";
-                if (name.contains("BAD_HTTP_STATUS") || name.startsWith("ERROR_CODE_IO")) {
-                    errorMsg = "No se pudo reproducir (error de red o HTTP del servidor de video). Prueba de nuevo o cambia la calidad en Ajustes.";
-                } else {
-                    errorMsg = "No se pudo reproducir (" + name + "). Prueba de nuevo.";
-                }
-                updateNotification();
-                updateMediaSession();
-            }
-        });
+        main.postDelayed(preloadTicker, 1000);
 
         mediaSession = new MediaSession(this, "MatTube");
         mediaSession.setCallback(new MediaSession.Callback() {
@@ -201,6 +208,25 @@ public class PlayerService extends Service {
             @Override public void onSeekTo(long pos) { player.seekTo(pos); }
         });
         mediaSession.setActive(true);
+    }
+
+    /** Crea un ExoPlayer con el búfer de MatTube (8 s para arrancar, 16 s tras corte, 45-90 s de cola). */
+    private ExoPlayer newPlayer(DefaultBandwidthMeter bm) {
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(45000, 90000, 8000, 16000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
+        ExoPlayer p = new ExoPlayer.Builder(this)
+                .setLoadControl(loadControl)
+                .setBandwidthMeter(bm)
+                .build();
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build();
+        p.setAudioAttributes(attrs, true);
+        p.setHandleAudioBecomingNoisy(true);
+        return p;
     }
 
     @Override
@@ -254,6 +280,7 @@ public class PlayerService extends Service {
 
     private void playIndexInternal(int i) {
         if (i < 0 || i >= queue.size()) return;
+        cancelPreload();
         index = i;
         JSONObject it = queue.get(i);
         curId = it.optString("id");
@@ -295,6 +322,134 @@ public class PlayerService extends Service {
                 });
             }
         });
+    }
+
+    // -------------------- precarga del siguiente video (cambio de pista sin pausa) --------------------
+
+    private void checkPreload() {
+        if (player == null || index < 0 || queue.isEmpty()) return;
+        if (!isAutoplayEnabled(this)) {
+            if (preloadPlayer != null || preloading) cancelPreload();
+            return;
+        }
+        if (curLive) return;
+        if (player.getPlaybackState() != Player.STATE_READY || !player.getPlayWhenReady()) return;
+        long dur = player.getDuration();
+        if (dur <= 0 || dur == C.TIME_UNSET) return;
+        long rem = dur - player.getCurrentPosition();
+        if (rem > PRELOAD_LEAD_MS || rem < 0) return;
+        int nextIdx = (index + 1 < queue.size()) ? index + 1 : 0;
+        if (preloadedIndex == nextIdx && preloadToken == playToken) return; // ya preparado o intentado
+        startPreload(nextIdx);
+    }
+
+    private void startPreload(final int nextIdx) {
+        final int myGen = ++preloadGen;
+        final int token = playToken;
+        preloading = true;
+        preloadedIndex = nextIdx;
+        preloadToken = token;
+        final String url = queue.get(nextIdx).optString("url");
+        executor.execute(() -> {
+            JSONObject src = null;
+            try {
+                String infoJson = Api.handle("video", new JSONObject().put("url", url).toString());
+                src = chooseSources(new JSONObject(infoJson));
+            } catch (Throwable ignored) { }
+            final JSONObject fsrc = src;
+            main.post(() -> {
+                if (myGen != preloadGen || token != playToken) return;
+                preloading = false;
+                if (fsrc == null || !isAutoplayEnabled(PlayerService.this)) return;
+                try {
+                    DefaultBandwidthMeter pbm = new DefaultBandwidthMeter.Builder(PlayerService.this).build();
+                    MediaSource ms = buildSource(fsrc, pbm);
+                    ExoPlayer pp = newPlayer(pbm);
+                    pp.setMediaSource(ms);
+                    pp.setPlayWhenReady(false);
+                    pp.prepare(); // bufferea el siguiente mientras termina el actual
+                    preloadPlayer = pp;
+                    preloadBandwidthMeter = pbm;
+                    preloadHeight = fsrc.optInt("height", 0);
+                } catch (Throwable ignored) { }
+            });
+        });
+    }
+
+    private void cancelPreload() {
+        preloadGen++;
+        preloading = false;
+        preloadedIndex = -1;
+        preloadToken = -1;
+        preloadHeight = 0;
+        preloadBandwidthMeter = null;
+        final ExoPlayer pp = preloadPlayer;
+        preloadPlayer = null;
+        if (pp != null) {
+            try { pp.setPlayWhenReady(false); pp.stop(); pp.release(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** Si el siguiente ya está precargado, lo convierte en el reproductor activo al instante. */
+    private boolean promotePreloaded(int idx) {
+        final ExoPlayer np = preloadPlayer;
+        if (np == null || preloadedIndex != idx || preloadToken != playToken) return false;
+        try {
+            if (np.getPlayerError() != null || np.getPlaybackState() == Player.STATE_IDLE) {
+                cancelPreload();
+                return false;
+            }
+        } catch (Throwable t) {
+            cancelPreload();
+            return false;
+        }
+        DefaultBandwidthMeter nbm = preloadBandwidthMeter;
+        int nh = preloadHeight;
+        preloadPlayer = null;
+        preloadBandwidthMeter = null;
+        preloadedIndex = -1;
+        preloadToken = -1;
+        preloadHeight = 0;
+        preloading = false;
+        preloadGen++;
+
+        final ExoPlayer old = player;
+        if (old != null) {
+            // Soltar el reproductor anterior (estamos dentro de su callback: se libera después)
+            try { old.removeListener(playerListener); old.setPlayWhenReady(false); old.stop(); } catch (Throwable ignored) { }
+            main.post(() -> { try { old.release(); } catch (Throwable ignored) { } });
+        }
+        player = np;
+        if (nbm != null) bandwidthMeter = nbm;
+        index = idx;
+        JSONObject it = queue.get(idx);
+        curId = it.optString("id");
+        curTitle = it.optString("title");
+        curChannel = it.optString("channel");
+        curThumb = it.optString("thumbnail");
+        curUrl = it.optString("url");
+        curLive = it.optBoolean("live", false);
+        curDur = it.optLong("duration", 0) * 1000L;
+        curHeight = nh;
+        errorMsg = "";
+        retryCount = 0;
+        resumePosMs = -1;
+        downgradesForItem = 0;
+        playToken++;
+        int pst = Player.STATE_IDLE;
+        try { pst = np.getPlaybackState(); } catch (Throwable ignored) { }
+        lastPlaybackState = pst;
+        freshPrepared = (pst != Player.STATE_READY);
+        suppressRebuffer = false;
+        status = (pst == Player.STATE_READY) ? "playing" : "loading";
+        np.addListener(playerListener);
+        try { if (videoSurface != null && !surfaceDetached) np.setVideoSurface(videoSurface); } catch (Throwable ignored) { }
+        applyVideoTrack();
+        np.setPlayWhenReady(true);
+        goForeground();
+        updateMediaSession();
+        updateNotification();
+        return true;
     }
 
     /** 0 (o ausente) = Automática. */
@@ -437,30 +592,32 @@ public class PlayerService extends Service {
         return out;
     }
 
-    private void startWithSources(JSONObject src) throws Exception {
-        curHeight = src.optInt("height", 0);
-        // User-Agent de navegador (los servidores de video de YouTube a veces rechazan el de ExoPlayer)
+    /** Construye la fuente (HLS, muxed o video+audio) con el User-Agent de navegador y el medidor de velocidad. */
+    private MediaSource buildSource(JSONObject src, DefaultBandwidthMeter bm) throws Exception {
         DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
                 .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(20000)
-                .setTransferListener(bandwidthMeter);
-        MediaSource ms;
+                .setTransferListener(bm);
         if (src.optBoolean("hls", false)) {
-            ms = new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("hlsUrl")));
-        } else if (src.optBoolean("muxed", false)) {
-            ms = new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl")));
-        } else {
-            MediaSource vs = new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl")));
-            String au = src.optString("audioUrl", "");
-            if (!au.isEmpty()) {
-                MediaSource as = new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(au));
-                ms = new MergingMediaSource(vs, as);
-            } else {
-                ms = vs;
-            }
+            return new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("hlsUrl")));
         }
+        if (src.optBoolean("muxed", false)) {
+            return new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl")));
+        }
+        MediaSource vs = new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl")));
+        String au = src.optString("audioUrl", "");
+        if (!au.isEmpty()) {
+            MediaSource as = new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(au));
+            return new MergingMediaSource(vs, as);
+        }
+        return vs;
+    }
+
+    private void startWithSources(JSONObject src) throws Exception {
+        curHeight = src.optInt("height", 0);
+        MediaSource ms = buildSource(src, bandwidthMeter);
         freshPrepared = true;
         suppressRebuffer = false;
         player.setMediaSource(ms);
@@ -518,7 +675,10 @@ public class PlayerService extends Service {
     }
 
     void next() {
-        if (index + 1 < queue.size()) playIndex(index + 1);
+        if (index + 1 < queue.size()) {
+            if (promotePreloaded(index + 1)) return; // el siguiente ya estaba precargado: cambio instantáneo
+            playIndex(index + 1);
+        }
     }
 
     void prev() {
@@ -555,10 +715,12 @@ public class PlayerService extends Service {
      */
     private void onEnded() {
         if (isAutoplayEnabled(this) && !queue.isEmpty() && index >= 0) {
-            if (index + 1 < queue.size()) playIndex(index + 1);
-            else playIndex(0);
+            int nextIdx = (index + 1 < queue.size()) ? index + 1 : 0;
+            if (promotePreloaded(nextIdx)) return; // siguiente ya precargado: arranca sin pausa
+            playIndex(nextIdx);
             return;
         }
+        cancelPreload();
         status = "idle";
         if (player != null) { try { player.stop(); } catch (Throwable ignored) { } }
         leaveForegroundAndStop();
@@ -566,6 +728,7 @@ public class PlayerService extends Service {
 
     void stopPlayback() {
         playToken++;
+        cancelPreload();
         if (player != null) { try { player.stop(); } catch (Throwable ignored) { } }
         status = "idle";
         errorMsg = "";
@@ -596,7 +759,9 @@ public class PlayerService extends Service {
     public void onDestroy() {
         playToken++;
         main.removeCallbacks(bwSampler);
-        try { if (player != null) player.release(); } catch (Throwable ignored) { }
+        main.removeCallbacks(preloadTicker);
+        cancelPreload();
+        try { if (player != null) { player.removeListener(playerListener); player.release(); } } catch (Throwable ignored) { }
         try { if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); } } catch (Throwable ignored) { }
         executor.shutdownNow();
         if (instance == this) instance = null;
