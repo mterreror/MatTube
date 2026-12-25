@@ -51,6 +51,37 @@ public final class Google {
         return App.get().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    private static String assetClientId = "";
+    private static String assetClientSecret = "";
+    private static boolean assetLoaded = false;
+
+    /** Credenciales OAuth integradas en el APK (assets/oauth.json): el usuario no las ve ni escribe. */
+    private static synchronized void loadAssetCredentials() {
+        if (assetLoaded) return;
+        assetLoaded = true;
+        try (InputStream is = App.get().getAssets().open("oauth.json")) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            JSONObject j = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            assetClientId = j.optString("clientId", "").trim();
+            assetClientSecret = j.optString("clientSecret", "").trim();
+        } catch (Throwable ignored) { }
+    }
+
+    private static String clientId() {
+        loadAssetCredentials();
+        if (!assetClientId.isEmpty()) return assetClientId;
+        return prefs().getString("googleClientId", "").trim();
+    }
+
+    private static String clientSecret() {
+        loadAssetCredentials();
+        if (!assetClientSecret.isEmpty()) return assetClientSecret;
+        return prefs().getString("googleClientSecret", "").trim();
+    }
+
     public static String handle(String method, JSONObject a) throws Exception {
         switch (method) {
             case "googleStatus": return status();
@@ -68,14 +99,11 @@ public final class Google {
 
     public static String status() throws Exception {
         SharedPreferences p = prefs();
-        String cid = p.getString("googleClientId", "");
-        String sec = p.getString("googleClientSecret", "");
+        boolean configured = !clientId().isEmpty() && !clientSecret().isEmpty();
         String rt = p.getString("googleRefreshToken", "");
         JSONObject o = new JSONObject();
-        o.put("configured", !cid.isEmpty() && !sec.isEmpty());
-        o.put("signedIn", !cid.isEmpty() && !sec.isEmpty() && !rt.isEmpty());
-        o.put("clientId", cid);
-        o.put("clientSecret", sec);
+        o.put("configured", configured);
+        o.put("signedIn", configured && !rt.isEmpty());
         o.put("account", p.getString("googleAccount", ""));
         o.put("lastSync", p.getLong("googleLastSync", 0));
         o.put("lastStats", p.getString("googleLastStats", ""));
@@ -101,11 +129,10 @@ public final class Google {
     // -------------------- OAuth dispositivo --------------------
 
     public static String loginStart() throws Exception {
-        SharedPreferences p = prefs();
-        String cid = p.getString("googleClientId", "").trim();
-        String sec = p.getString("googleClientSecret", "").trim();
+        String cid = clientId();
+        String sec = clientSecret();
         if (cid.isEmpty() || sec.isEmpty()) {
-            throw new Exception("Falta el ID o el secreto de cliente OAuth. Escríbelos y pulsa Guardar.");
+            throw new Exception("Faltan las credenciales OAuth integradas en la app.");
         }
         HttpResult r = http("POST", DEVICE_CODE_URL,
                 form("client_id", cid, "scope", SCOPE), null);
@@ -147,9 +174,8 @@ public final class Google {
             expiresAt = pendingExpiresAt;
             seq = pendingSeq;
         }
-        SharedPreferences p = prefs();
-        String cid = p.getString("googleClientId", "").trim();
-        String sec = p.getString("googleClientSecret", "").trim();
+        String cid = clientId();
+        String sec = clientSecret();
         long sleepMs = Math.max(5, interval) * 1000L;
         while (System.currentTimeMillis() < expiresAt) {
             if (cancelled(seq)) return new JSONObject().put("cancelled", true).toString();
@@ -231,8 +257,8 @@ public final class Google {
         if (!at.isEmpty() && System.currentTimeMillis() < exp - 60000) return at;
         String rt = p.getString("googleRefreshToken", "");
         if (rt.isEmpty()) throw new Exception("Inicia sesión con Google primero.");
-        String cid = p.getString("googleClientId", "").trim();
-        String sec = p.getString("googleClientSecret", "").trim();
+        String cid = clientId();
+        String sec = clientSecret();
         HttpResult r = http("POST", TOKEN_URL, form(
                 "client_id", cid, "client_secret", sec,
                 "refresh_token", rt, "grant_type", "refresh_token"), null);

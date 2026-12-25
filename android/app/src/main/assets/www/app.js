@@ -178,19 +178,9 @@ async function syncGoogleFromPlaylists() {
   if (S.view.name === 'playlists') renderPlaylists($('#view'));
 }
 
-async function saveGoogleConfig(silent) {
-  const cidEl = $('#g-client-id'), secEl = $('#g-client-secret');
-  const cid = cidEl ? cidEl.value.trim() : '';
-  const sec = secEl ? secEl.value.trim() : '';
-  if (!cid || !sec) { if (!silent) toast('Escribe el ID de cliente y el secreto OAuth', 'error'); return false; }
-  G.status = await callApi('googleSetConfig', { clientId: cid, clientSecret: sec });
-  return true;
-}
-
 async function googleLogin() {
   try {
     G.error = '';
-    if (!(await saveGoogleConfig(false))) return;
     const r = await callApi('googleLoginStart', {});
     const token = ++G.loginSeq;
     G.login = { userCode: r.userCode, verificationUrl: r.verificationUrl, expiresIn: r.expiresIn };
@@ -269,9 +259,7 @@ function googleCardHtml() {
   }
   return '<div class="card google-card">' +
     '<div class="g-title">Cuenta de Google</div>' +
-    '<p class="g-text">Para traer tus playlists y suscripciones de YouTube, crea un cliente OAuth en Google Cloud (tipo <b>TVs and Limited Input devices</b>, con <b>YouTube Data API v3</b> activada) y pega aquí el <b>ID de cliente</b> y el <b>secreto</b>.</p>' +
-    '<input id="g-client-id" class="g-input" placeholder="ID de cliente OAuth (…apps.googleusercontent.com)" spellcheck="false" autocomplete="off" value="' + esc(gs.clientId || '') + '">' +
-    '<input id="g-client-secret" class="g-input" placeholder="Secreto de cliente OAuth" spellcheck="false" autocomplete="off" value="' + esc(gs.clientSecret || '') + '">' +
+    '<p class="g-text">Inicia sesión con tu cuenta de Google para traer tus playlists y suscripciones de YouTube. Te mostraremos un código para confirmar en <b>google.com/device</b>; tus datos quedan guardados en este dispositivo.</p>' +
     '<div class="g-actions"><button class="btn primary" onclick="googleLogin()">Iniciar sesión con Google</button></div>' +
     (G.error ? '<p class="g-err">' + esc(G.error) + '</p>' : '') + '</div>';
 }
