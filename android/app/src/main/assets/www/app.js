@@ -67,13 +67,14 @@ function PAction(action, arg) {
 
 // ---------- almacenamiento local ----------
 
-const store = { subs: [], playlists: [], history: [], maxHeight: 1080 };
+// maxHeight: 0 = Automática (la app elige según la conexión); o 1080/720/480/360
+const store = { subs: [], playlists: [], history: [], maxHeight: 0 };
 try {
   const saved = JSON.parse(localStorage.getItem('mattube_v1') || '{}');
   if (Array.isArray(saved.subs)) store.subs = saved.subs;
   if (Array.isArray(saved.playlists)) store.playlists = saved.playlists;
   if (Array.isArray(saved.history)) store.history = saved.history;
-  if (saved.maxHeight) store.maxHeight = saved.maxHeight;
+  if (typeof saved.maxHeight === 'number') store.maxHeight = saved.maxHeight;
 } catch (e) { /* ignore */ }
 function save() {
   try { localStorage.setItem('mattube_v1', JSON.stringify({ subs: store.subs, playlists: store.playlists, history: store.history, maxHeight: store.maxHeight })); } catch (e) { /* ignore */ }
@@ -528,15 +529,16 @@ function clearHistory() { store.history = []; save(); render(); toast('Historial
 
 function renderSettings(view) {
   let html = '<div class="page-head"><div><h1>Ajustes</h1><div class="sub">MatTube v' + esc(VERSION) + ' · Android</div></div></div>';
-  html += '<div class="settings-row"><div><div style="font-weight:600">Calidad máxima de video</div><div class="note" style="margin:2px 0 0">Se aplica al próximo video que reproduzcas.</div></div>' +
-    '<select onchange="setQuality(this.value)">' + [1080, 720, 480, 360].map((h) => '<option value="' + h + '"' + (Number(store.maxHeight) === h ? ' selected' : '') + '>' + h + 'p</option>').join('') + '</select></div>';
+  html += '<div class="settings-row"><div><div style="font-weight:600">Calidad de video</div><div class="note" style="margin:2px 0 0">Automática elige la mejor según tu conexión (recomendada, evita pausas). También puedes fijar 1080p, 720p, 480p o 360p. Se aplica al próximo video.</div></div>' +
+    '<select onchange="setQuality(this.value)">' + [[0, 'Automática'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map((o) => '<option value="' + o[0] + '"' + (Number(store.maxHeight) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Versión</div><div class="note" style="margin:2px 0 0">MatTube v' + esc(VERSION) + ' (Android · móvil, tableta y Fire TV)</div></div></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Reproducción en segundo plano</div><div class="note" style="margin:2px 0 0">El audio sigue con la pantalla apagada o en otras apps. Usa los controles de la notificación o del reproductor.</div></div></div>';
   html += '<p class="note">MatTube es una app personal sin publicidades: usa NewPipeExtractor y ExoPlayer, no el reproductor oficial de YouTube. No es una app oficial de YouTube. La cuenta de Google y su sincronización están disponibles en la versión de escritorio.</p>';
   view.innerHTML = html;
 }
 function setQuality(v) {
-  store.maxHeight = Number(v) || 1080;
+  const n = Number(v);
+  store.maxHeight = Number.isFinite(n) && n > 0 ? n : 0;
   save();
   try { Android.playerAction('setQuality', String(store.maxHeight)); } catch (e) { /* ignore */ }
   toast('Calidad guardada', 'ok', 1800);
@@ -561,7 +563,7 @@ function pollPlayer() {
     $('#mini-thumb').src = st.thumbnail || '';
     $('#mini-title').textContent = st.title || '';
     const bits = [];
-    if (st.status === 'loading') bits.push('Cargando…');
+    if (st.status === 'loading' || st.buffering) bits.push('Cargando…');
     else if (st.status === 'error' && st.error) bits.push(st.error);
     else if (st.channel) bits.push(st.channel);
     if (st.total > 1 && st.index >= 0) bits.push((st.index + 1) + '/' + st.total);
@@ -588,7 +590,7 @@ window.addEventListener('DOMContentLoaded', function () {
   $('#search-form').addEventListener('submit', function (e) { e.preventDefault(); doSearch($('#q').value); });
   try {
     const p = JSON.parse(Android.getPrefs());
-    if (p && p.maxHeight) store.maxHeight = p.maxHeight;
+    if (p && typeof p.maxHeight === 'number') store.maxHeight = p.maxHeight;
   } catch (e) { /* ignore */ }
   $('#mini-thumb').onclick = function () { PAction('open'); };
   $('#mini-title').onclick = function () { PAction('open'); };

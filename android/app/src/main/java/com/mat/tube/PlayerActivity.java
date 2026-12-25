@@ -234,7 +234,7 @@ public class PlayerActivity extends Activity {
             timeView.setText(fmt(pos) + " / " + fmt(dur));
         } else {
             errorView.setVisibility(View.GONE);
-            if ("loading".equals(status)) timeView.setText("Cargando…");
+            if ("loading".equals(status) || st.optBoolean("buffering", false)) timeView.setText("Cargando…");
             else if (live) timeView.setText("● EN VIVO");
             else timeView.setText(fmt(pos) + " / " + fmt(dur));
         }

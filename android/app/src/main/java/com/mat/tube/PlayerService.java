@@ -13,6 +13,9 @@ import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -83,8 +86,11 @@ public class PlayerService extends Service {
         super.onCreate();
         instance = this;
         createChannel();
+        // Buffer amplio: 30 s mínimo, hasta 2 min; arranca con 3 s cargados y espera 5 s tras un corte.
+        // Con video+audio separados esto evita las pausas al inicio y los micro-cortes.
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 50000, 1500, 3000)
+                .setBufferDurationsMs(30000, 120000, 3000, 5000)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
         player = new ExoPlayer.Builder(this).setLoadControl(loadControl).build();
         AudioAttributes attrs = new AudioAttributes.Builder()
@@ -251,9 +257,38 @@ public class PlayerService extends Service {
         });
     }
 
-    private static int maxHeight(Context ctx) {
-        int v = ctx.getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 1080);
-        return v <= 0 ? 1080 : v;
+    /** 0 (o ausente) = Automática: elige la altura según la conexión actual. */
+    private static int prefMaxHeight(Context ctx) {
+        return ctx.getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 0);
+    }
+
+    private int autoHeight() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network n = cm.getActiveNetwork();
+                if (n != null) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                    if (nc != null) {
+                        int kbps = nc.getLinkDownstreamBandwidthKbps();
+                        boolean wifi = nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                        if (kbps > 0) {
+                            if (kbps >= 5000) return 1080;
+                            if (kbps >= 2500) return 720;
+                            if (kbps >= 1100) return 480;
+                            return 360;
+                        }
+                        return wifi ? 1080 : 720;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return 720;
+    }
+
+    private int effectiveMaxHeight() {
+        int v = prefMaxHeight(this);
+        return v > 0 ? v : autoHeight();
     }
 
     /** Elige las fuentes: HLS para directos; si no, mejor avc1 <= calidad + mejor audio m4a. */
@@ -265,7 +300,7 @@ public class PlayerService extends Service {
             out.put("hlsUrl", hls);
             return out;
         }
-        int maxH = maxHeight(this);
+        int maxH = effectiveMaxHeight();
         JSONArray videos = info.optJSONArray("video");
         JSONArray audios = info.optJSONArray("audio");
         JSONObject chosenVideo = null;
@@ -487,6 +522,7 @@ public class PlayerService extends Service {
             o.put("duration", dur);
             o.put("playing", playing);
             o.put("paused", paused);
+            o.put("buffering", player != null && index >= 0 && player.getPlaybackState() == Player.STATE_BUFFERING);
             JSONArray q = new JSONArray();
             for (JSONObject it : queue) {
                 JSONObject x = new JSONObject();

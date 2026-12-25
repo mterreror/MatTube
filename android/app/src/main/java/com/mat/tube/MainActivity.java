@@ -154,7 +154,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getPrefs() {
-            int maxHeight = getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 1080);
+            int maxHeight = getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 0);
             return "{\"maxHeight\":" + maxHeight + "}";
         }
 
