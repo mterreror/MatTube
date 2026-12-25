@@ -529,7 +529,7 @@ function clearHistory() { store.history = []; save(); render(); toast('Historial
 
 function renderSettings(view) {
   let html = '<div class="page-head"><div><h1>Ajustes</h1><div class="sub">MatTube v' + esc(VERSION) + ' · Android</div></div></div>';
-  html += '<div class="settings-row"><div><div style="font-weight:600">Calidad de video</div><div class="note" style="margin:2px 0 0">Automática elige la mejor según tu conexión (recomendada, evita pausas). También puedes fijar 1080p, 720p, 480p o 360p. Se aplica al próximo video.</div></div>' +
+  html += '<div class="settings-row"><div><div style="font-weight:600">Calidad de video</div><div class="note" style="margin:2px 0 0">Automática usa 720p en WiFi y 480p en datos, sube a 1080p si la conexión aguanta y baja sola si hay cortes (recomendada). También puedes fijar 1080p, 720p, 480p o 360p. Se aplica al próximo video.</div></div>' +
     '<select onchange="setQuality(this.value)">' + [[0, 'Automática'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map((o) => '<option value="' + o[0] + '"' + (Number(store.maxHeight) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Versión</div><div class="note" style="margin:2px 0 0">MatTube v' + esc(VERSION) + ' (Android · móvil, tableta y Fire TV)</div></div></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Reproducción en segundo plano</div><div class="note" style="margin:2px 0 0">El audio sigue con la pantalla apagada o en otras apps. Usa los controles de la notificación o del reproductor.</div></div></div>';

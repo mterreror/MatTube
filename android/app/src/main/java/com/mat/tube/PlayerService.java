@@ -34,6 +34,7 @@ import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
+import com.google.android.exoplayer2.upstream.DefaultBandwidthMeter;
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
 
 import org.json.JSONArray;
@@ -76,23 +77,53 @@ public class PlayerService extends Service {
     private long curDur = 0;
     private int playToken = 0;
     private int retryCount = 0;
+    private DefaultBandwidthMeter bandwidthMeter;
+    private volatile int autoCap = 0;      // tope de altura en modo Automática tras un corte (0 = sin tope extra)
+    private int curHeight = 0;             // altura de la pista de video actual
+    private long resumePosMs = -1;         // posición a retomar al recargar con menor calidad
+    private boolean freshPrepared = false; // true desde prepare() hasta el primer READY (no cuenta como corte)
+    private boolean suppressRebuffer = false; // true tras un seek o al reactivar el video (no es corte de red)
+    private int downgradesForItem = 0;
+    private int lastPlaybackState = Player.STATE_IDLE;
     private Surface videoSurface;
+    private boolean surfaceDetached = false; // true solo cuando la Activity soltó la superficie (pantalla apagada / segundo plano)
     private boolean foreground = false;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    /** Muestrea cada 10 s la velocidad real de descarga que mide ExoPlayer (no la del enlace WiFi). */
+    private final Runnable bwSampler = new Runnable() {
+        @Override public void run() {
+            try {
+                if (player != null && player.isPlaying() && player.getCurrentPosition() > 15000 && bandwidthMeter != null) {
+                    long est = bandwidthMeter.getBitrateEstimate();
+                    if (est > 0 && est < 200000000L) {
+                        getSharedPreferences("mattube", MODE_PRIVATE).edit()
+                                .putInt("measuredKbps", (int) (est / 1000)).apply();
+                    }
+                }
+            } catch (Throwable ignored) { }
+            main.postDelayed(this, 10000);
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         instance = this;
         createChannel();
-        // Buffer amplio: 30 s mínimo, hasta 2 min; arranca con 3 s cargados y espera 5 s tras un corte.
-        // Con video+audio separados esto evita las pausas al inicio y los micro-cortes.
+        // Búfer: arranca cuando hay 8 s cargados (antes 3 s -> se pausaba a los pocos segundos),
+        // tras un corte espera 16 s antes de reanudar; almacena hasta 45 s (tope 90 s).
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30000, 120000, 3000, 5000)
+                .setBufferDurationsMs(45000, 90000, 8000, 16000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
-        player = new ExoPlayer.Builder(this).setLoadControl(loadControl).build();
+        bandwidthMeter = new DefaultBandwidthMeter.Builder(this).build();
+        player = new ExoPlayer.Builder(this)
+                .setLoadControl(loadControl)
+                .setBandwidthMeter(bandwidthMeter)
+                .build();
+        main.postDelayed(bwSampler, 12000);
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -101,11 +132,18 @@ public class PlayerService extends Service {
         player.setHandleAudioBecomingNoisy(true);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
+                int prev = lastPlaybackState;
+                lastPlaybackState = state;
                 if (state == Player.STATE_READY) {
+                    freshPrepared = false;
+                    suppressRebuffer = false;
                     status = "playing";
                     long d = player.getDuration();
                     if (curDur <= 0 && d > 0 && d != C.TIME_UNSET) curDur = d;
-                    updateNotification();
+                } else if (state == Player.STATE_BUFFERING) {
+                    // READY -> BUFFERING: se quedó sin datos a mitad de reproducción.
+                    // Si tarda más de 1,5 s y la calidad es Automática, baja de resolución y recarga.
+                    if (prev == Player.STATE_READY && !freshPrepared && !suppressRebuffer) scheduleAutoDowngrade();
                 } else if (state == Player.STATE_ENDED) {
                     onEnded();
                 }
@@ -209,6 +247,8 @@ public class PlayerService extends Service {
 
     private void playIndex(int i) {
         retryCount = 0;
+        resumePosMs = -1;
+        downgradesForItem = 0;
         playIndexInternal(i);
     }
 
@@ -257,33 +297,70 @@ public class PlayerService extends Service {
         });
     }
 
-    /** 0 (o ausente) = Automática: elige la altura según la conexión actual. */
+    /** 0 (o ausente) = Automática. */
     private static int prefMaxHeight(Context ctx) {
         return ctx.getSharedPreferences("mattube", MODE_PRIVATE).getInt("maxHeight", 0);
     }
 
+    /**
+     * Altura para calidad Automática. No usa la velocidad del enlace WiFi (siempre alta),
+     * sino la velocidad real medida por ExoPlayer en reproducciones anteriores:
+     * sin medición: 720p en WiFi y 480p en datos; con ≥14 Mbps medidos sube a 1080p.
+     */
     private int autoHeight() {
+        int base = 480;
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm != null) {
-                Network n = cm.getActiveNetwork();
-                if (n != null) {
-                    NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-                    if (nc != null) {
-                        int kbps = nc.getLinkDownstreamBandwidthKbps();
-                        boolean wifi = nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
-                        if (kbps > 0) {
-                            if (kbps >= 5000) return 1080;
-                            if (kbps >= 2500) return 720;
-                            if (kbps >= 1100) return 480;
-                            return 360;
-                        }
-                        return wifi ? 1080 : 720;
-                    }
+            Network n = cm != null ? cm.getActiveNetwork() : null;
+            NetworkCapabilities nc = n != null ? cm.getNetworkCapabilities(n) : null;
+            if (nc != null) {
+                boolean wifi = nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+                if (wifi) {
+                    int measured = getSharedPreferences("mattube", MODE_PRIVATE).getInt("measuredKbps", 0);
+                    if (measured >= 14000) base = 1080;
+                    else if (measured >= 4000) base = 720;
+                    else if (measured >= 1600) base = 480;
+                    else if (measured > 0) base = 360;
+                    else base = 720; // sin medición todavía: valor seguro (antes se elegía 1080p)
+                    int link = nc.getLinkDownstreamBandwidthKbps();
+                    if (link > 0 && link < 900) base = Math.min(base, 360);
+                    else if (link > 0 && link < 1500) base = Math.min(base, 480);
+                } else {
+                    base = 480; // datos móviles
                 }
             }
         } catch (Throwable ignored) { }
-        return 720;
+        if (autoCap > 0) base = Math.min(base, autoCap);
+        return base;
+    }
+
+    /**
+     * Si a mitad de reproducción se queda sin búfer (READY -> BUFFERING) más de 1,5 s en calidad
+     * Automática, baja un escalón la resolución (1080->720->480->360), guarda el tope para el resto
+     * de la sesión y recarga el video desde la misma posición. No aplica si el usuario fijó calidad.
+     */
+    private void scheduleAutoDowngrade() {
+        if (prefMaxHeight(this) > 0 || curHeight <= 360 || downgradesForItem >= 2) return;
+        final int token = playToken;
+        final int at = index;
+        main.postDelayed(() -> {
+            try {
+                if (token != playToken || at != index || player == null) return;
+                if (player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) return;
+                if (freshPrepared || suppressRebuffer) return;
+                if (curHeight <= 360 || downgradesForItem >= 2) return;
+                downgradesForItem++;
+                int next = curHeight > 720 ? 720 : (curHeight > 480 ? 480 : 360);
+                autoCap = autoCap > 0 ? Math.min(autoCap, next) : next;
+                resumePosMs = Math.max(0, player.getCurrentPosition());
+                status = "loading";
+                errorMsg = "";
+                updateNotification();
+                updateMediaSession();
+                playIndexInternal(index);
+            } catch (Throwable ignored) { }
+        }, 1500);
     }
 
     private int effectiveMaxHeight() {
@@ -334,6 +411,7 @@ public class PlayerService extends Service {
         if (muxed != null && chosenVideo == null) {
             out.put("muxed", true);
             out.put("videoUrl", muxed.getString("url"));
+            out.put("height", muxed.optInt("height", 0));
             return out;
         }
         if (chosenVideo == null) {
@@ -351,12 +429,14 @@ public class PlayerService extends Service {
     }
 
     private void startWithSources(JSONObject src) throws Exception {
+        curHeight = src.optInt("height", 0);
         // User-Agent de navegador (los servidores de video de YouTube a veces rechazan el de ExoPlayer)
         DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
                 .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(15000);
+                .setReadTimeoutMs(20000)
+                .setTransferListener(bandwidthMeter);
         MediaSource ms;
         if (src.optBoolean("hls", false)) {
             ms = new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("hlsUrl")));
@@ -372,11 +452,18 @@ public class PlayerService extends Service {
                 ms = vs;
             }
         }
+        freshPrepared = true;
+        suppressRebuffer = false;
         player.setMediaSource(ms);
         player.prepare();
+        if (resumePosMs > 0) {
+            // Recarga tras bajar la calidad: retomar donde iba
+            player.seekTo(resumePosMs);
+        }
+        resumePosMs = -1;
         applyVideoTrack();
         player.setPlayWhenReady(true);
-        if ("loading".equals(status)) status = "playing";
+        // El estado pasa a "playing" cuando ExoPlayer avisa STATE_READY (tras llenar el búfer inicial).
         updateMediaSession();
         updateNotification();
     }
@@ -384,17 +471,24 @@ public class PlayerService extends Service {
     private void applyVideoTrack() {
         if (player == null) return;
         try {
-            boolean audioOnly = (videoSurface == null);
+            // Solo se desactiva el video cuando la Activity soltó la superficie (pantalla apagada /
+            // segundo plano). Al inicio NO se desactiva aunque el Surface aún no esté listo, para no
+            // tener que reactivar la pista de video (y volver a buffear) a los pocos segundos.
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, surfaceDetached)
                     .build());
         } catch (Throwable ignored) { }
     }
 
     public void setSurface(Surface surface) {
+        boolean wasDetached = surfaceDetached;
+        surfaceDetached = (surface == null);
         videoSurface = surface;
         if (player != null) {
             try { player.setVideoSurface(surface); } catch (Throwable ignored) { }
+            // Al volver de pantalla apagada, reactivar el video provoca un buffering que no es un
+            // corte de red: que no dispare la bajada automática de calidad.
+            if (surface != null && wasDetached) suppressRebuffer = true;
             applyVideoTrack();
         }
     }
@@ -424,7 +518,10 @@ public class PlayerService extends Service {
     }
 
     void seekTo(long ms) {
-        if (player != null && index >= 0) player.seekTo(Math.max(0, ms));
+        if (player != null && index >= 0) {
+            suppressRebuffer = true; // el buffering tras un seek no es un corte de red
+            player.seekTo(Math.max(0, ms));
+        }
     }
 
     void seekBy(long deltaMs) {
@@ -433,6 +530,7 @@ public class PlayerService extends Service {
         long target = player.getCurrentPosition() + deltaMs;
         if (target < 0) target = 0;
         if (dur > 0 && dur != C.TIME_UNSET && target > dur - 1000) target = dur - 1000;
+        suppressRebuffer = true;
         player.seekTo(Math.max(0, target));
     }
 
@@ -482,6 +580,7 @@ public class PlayerService extends Service {
     @Override
     public void onDestroy() {
         playToken++;
+        main.removeCallbacks(bwSampler);
         try { if (player != null) player.release(); } catch (Throwable ignored) { }
         try { if (mediaSession != null) { mediaSession.setActive(false); mediaSession.release(); } } catch (Throwable ignored) { }
         executor.shutdownNow();
@@ -506,11 +605,13 @@ public class PlayerService extends Service {
             o.put("hasPrev", index > 0);
             o.put("live", curLive);
             long pos = 0, dur = curDur;
-            boolean playing = false, paused = false;
+            boolean playing = false, paused = false, buffering = false;
             if (player != null && index >= 0) {
+                int pst = player.getPlaybackState();
                 playing = player.isPlaying();
-                paused = !playing && player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED && player.getPlayWhenReady();
-                if (!paused && !playing) paused = (status != "idle" && player.getPlaybackState() != Player.STATE_ENDED && !"loading".equals(status) && !"error".equals(status));
+                buffering = (pst == Player.STATE_BUFFERING);
+                paused = !playing && !buffering && pst != Player.STATE_IDLE && pst != Player.STATE_ENDED
+                        && !"idle".equals(status) && !"loading".equals(status) && !"error".equals(status);
                 pos = player.getCurrentPosition();
                 long d = player.getDuration();
                 if (d > 0 && d != C.TIME_UNSET) dur = d;
@@ -522,7 +623,7 @@ public class PlayerService extends Service {
             o.put("duration", dur);
             o.put("playing", playing);
             o.put("paused", paused);
-            o.put("buffering", player != null && index >= 0 && player.getPlaybackState() == Player.STATE_BUFFERING);
+            o.put("buffering", buffering);
             JSONArray q = new JSONArray();
             for (JSONObject it : queue) {
                 JSONObject x = new JSONObject();
