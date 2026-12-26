@@ -1,6 +1,7 @@
 package com.mat.tube;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -20,13 +21,15 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Pantalla de reproducción: video (ExoPlayer del servicio) + controles nativos (táctil y D-pad). */
 public class PlayerActivity extends Activity {
     private SurfaceView surfaceView;
     private LinearLayout topBar, bottomBar;
-    private TextView titleView, timeView, errorView;
+    private TextView titleView, timeView, errorView, subtitleView, audioBtn, subBtn;
+    private FrameLayout.LayoutParams subtitleLp;
     private SeekBar seekBar;
     private ImageButton playBtn, autoBtn, prevBtn, nextBtn, stopBtn;
 
@@ -77,6 +80,27 @@ public class PlayerActivity extends Activity {
         return b;
     }
 
+    private TextView textBtn(String text, View.OnClickListener l) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(10), dp(7), dp(10), dp(7));
+        b.setBackgroundColor(Color.parseColor("#22FFFFFF"));
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(l);
+        b.setOnFocusChangeListener((v, has) -> {
+            v.setBackgroundColor(has ? Color.parseColor("#55FFFFFF") : Color.parseColor("#22FFFFFF"));
+            if (has) showControlsTemporarily();
+        });
+        return b;
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -114,7 +138,22 @@ public class PlayerActivity extends Activity {
         errorView.setVisibility(View.GONE);
         root.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Barra superior: título + toggle de Reproducción automática
+        // Subtítulos sobre el video
+        subtitleView = new TextView(this);
+        subtitleView.setTextColor(Color.WHITE);
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        subtitleView.setGravity(Gravity.CENTER);
+        subtitleView.setShadowLayer(5, 0, 1, Color.BLACK);
+        subtitleView.setBackgroundColor(Color.parseColor("#99000000"));
+        subtitleView.setPadding(dp(12), dp(5), dp(12), dp(5));
+        subtitleView.setVisibility(View.GONE);
+        subtitleView.setFocusable(false);
+        subtitleView.setClickable(false);
+        subtitleLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        subtitleLp.setMargins(dp(24), 0, dp(24), dp(122));
+        root.addView(subtitleView, subtitleLp);
+
+        // Barra superior: título + Audio + Subtítulos + Reproducción automática
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -139,6 +178,14 @@ public class PlayerActivity extends Activity {
         });
         autoBtn.setContentDescription("Reproducción automática");
         topBar.addView(autoBtn);
+
+        audioBtn = textBtn("Audio", v -> showAudioDialog());
+        audioBtn.setContentDescription("Seleccionar pista de audio");
+        topBar.addView(audioBtn);
+
+        subBtn = textBtn("Subtítulos", v -> showSubtitlesDialog());
+        subBtn.setContentDescription("Seleccionar subtítulos");
+        topBar.addView(subBtn);
 
         root.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
@@ -297,6 +344,10 @@ public class PlayerActivity extends Activity {
         controlsVisible = visible;
         topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
         bottomBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (subtitleView != null && subtitleLp != null) {
+            subtitleLp.bottomMargin = dp(visible ? 122 : 28);
+            subtitleView.setLayoutParams(subtitleLp);
+        }
         if (!visible) {
             View f = getCurrentFocus();
             if (isControlFocused() && f != null) f.clearFocus();
@@ -316,10 +367,86 @@ public class PlayerActivity extends Activity {
         showControlsTemporarily();
     }
 
+    private void showAudioDialog() {
+        final PlayerService s = PlayerService.instance;
+        if (s == null) return;
+        final JSONArray tracks = s.getAudioTracks();
+        if (tracks == null || tracks.length() == 0) {
+            Toast.makeText(this, "Este video no tiene pistas de audio seleccionables.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] ids = new String[tracks.length()];
+        final String[] labels = new String[tracks.length()];
+        String selected = s.getEffectiveAudioTrackId();
+        int checked = 0;
+        for (int i = 0; i < tracks.length(); i++) {
+            JSONObject t = tracks.optJSONObject(i);
+            ids[i] = t != null ? t.optString("id", "") : "";
+            labels[i] = t != null ? t.optString("label", "Audio") : "Audio";
+            if (ids[i].equals(selected)) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Pista de audio")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    PlayerService svc = PlayerService.instance;
+                    if (svc != null) svc.setAudioTrack(ids[which]);
+                    showControlsTemporarily();
+                })
+                .setNegativeButton("Cancelar", null)
+                .setOnDismissListener(d -> showControlsTemporarily())
+                .show();
+    }
+
+    private void showSubtitlesDialog() {
+        final PlayerService s = PlayerService.instance;
+        if (s == null) return;
+        final JSONArray subs = s.getSubtitles();
+        if (subs == null || subs.length() == 0) {
+            Toast.makeText(this, "Este video no tiene subtítulos disponibles.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] keys = new String[subs.length() + 1];
+        final String[] labels = new String[subs.length() + 1];
+        keys[0] = "";
+        labels[0] = "Desactivados";
+        String selected = s.getSelectedSubtitleKey();
+        int checked = 0;
+        for (int i = 0; i < subs.length(); i++) {
+            JSONObject t = subs.optJSONObject(i);
+            keys[i + 1] = t != null ? t.optString("key", "") : "";
+            labels[i + 1] = t != null ? t.optString("label", "Subtítulos") : "Subtítulos";
+            if (!selected.isEmpty() && keys[i + 1].equals(selected)) checked = i + 1;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Subtítulos")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    PlayerService svc = PlayerService.instance;
+                    if (svc != null) svc.setSubtitle(keys[which]);
+                    showControlsTemporarily();
+                })
+                .setNegativeButton("Cancelar", null)
+                .setOnDismissListener(d -> showControlsTemporarily())
+                .show();
+    }
+
+    private void showCueText(String text) {
+        if (subtitleView == null) return;
+        if (text == null || text.trim().isEmpty()) {
+            subtitleView.setText("");
+            subtitleView.setVisibility(View.GONE);
+        } else {
+            subtitleView.setText(text);
+            subtitleView.setVisibility(View.VISIBLE);
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         ui.post(ticker);
+        PlayerService.setCueListener(this::showCueText);
         PlayerService s = PlayerService.instance;
         if (s != null) {
             try { if (surfaceView.getHolder().getSurface() != null && surfaceView.getHolder().getSurface().isValid()) s.setSurface(surfaceView.getHolder().getSurface()); } catch (Throwable ignored) { }
@@ -331,6 +458,7 @@ public class PlayerActivity extends Activity {
         super.onPause();
         ui.removeCallbacks(ticker);
         ui.removeCallbacks(hider);
+        PlayerService.setCueListener(null);
         // Soltar la superficie: el audio sigue en segundo plano (pantalla apagada / otra app)
         PlayerService s = PlayerService.instance;
         if (s != null) s.setSurface(null);
@@ -385,7 +513,7 @@ public class PlayerActivity extends Activity {
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (!controlsVisible) return true;
-                if (!isControlFocused() || getCurrentFocus() == autoBtn) {
+                if (!isControlFocused() || isInside(getCurrentFocus(), topBar)) {
                     playBtn.requestFocus();
                     showControlsTemporarily();
                 }

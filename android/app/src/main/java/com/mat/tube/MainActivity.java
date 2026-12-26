@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 19) WebView.setWebContentsDebuggingEnabled(true);
         setContentView(webView);
 
-        String version = "0.5.8";
+        String version = "0.5.9";
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) { }

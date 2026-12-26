@@ -5,13 +5,14 @@ Reproductor de YouTube sin anuncios para **Windows**, **Android** y **Android TV
 ## App Android / Fire TV (APK)
 
 - Descarga directa del APK: https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk
-- Release `v0.5.8`: https://github.com/mterreror/MatTube/releases/tag/v0.5.8 (assets `MatTube.apk` y `MatTube-v0.5.8.apk`). Al compilar localmente queda en `android/MatTube.apk` (no se versiona en git).
+- Release `v0.5.9`: https://github.com/mterreror/MatTube/releases/tag/v0.5.9 (assets `MatTube.apk` y `MatTube-v0.5.9.apk`). Al compilar localmente queda en `android/MatTube.apk` (no se versiona en git).
 - **Código de Downloader**: `6014415` · enlace corto: http://aftv.news/6014415 (descarga directa del APK; escribe el código en Downloader y pulsa Go). Descarga directa: https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk
 - **Instructivo en PDF**: [`docs/MatTube-Instructivo.pdf`](docs/MatTube-Instructivo.pdf).
 - Funciona en teléfonos, tabletas, Android TV y Fire TV (Android 5.1 / Fire OS 5 o superior, `minSdk 22`). Un solo APK: interfaz vertical y horizontal responsive, y navegación con control remoto (D-pad) en TV.
 - Qué incluye: búsqueda, reproducción sin anuncios (NewPipeExtractor v0.27.2 + ExoPlayer 2.19.1, video+audio por separado), pantalla de reproducción con controles táctiles/remoto, cola con anterior/siguiente, autoavance y Reproducción automática (toggle en el reproductor y en Ajustes: al terminar pasa al siguiente y al final de la cola vuelve a empezar; el siguiente video se precarga ~30 s antes del final para cambiar de pista sin pausa), canales y suscripciones locales, playlists por enlace, **Cuenta de Google opcional** (Ajustes → Cuenta de Google: inicio de sesión con tu cuenta en la página de Google dentro de la app, estilo escritorio, para traer tus playlists incluidas «Ver más tarde» y las guardadas de otros canales, y tus suscripciones; alternativa «Usar código de Google»), historial local, calidad por defecto 720p estable o fija (1080p/720p/480p/360p).
 - **Segundo plano y pantalla apagada**: la reproducción sigue con la pantalla apagada o desde otra app mediante un servicio en primer plano con MediaSession, notificación con controles y wake lock (el video se pausa y sigue el audio).
-- Versión visible debajo del nombre (`v0.5.8`) en la barra lateral, la cabecera y Ajustes.
+- Versión visible debajo del nombre (`v0.5.9`) en la barra lateral, la cabecera y Ajustes.
+- Reproducción: selección de **pista de audio** (original/doblajes) y **subtítulos** desde la barra de controles; por defecto usa el audio original y subtítulos desactivados.
 - Menú **Acerca de**: versiones de Android compatibles y correo de contacto `mterrero@gmail.com`.
 - Menú **Cerrar**: detiene la reproducción en segundo plano y cierra la app por completo.
 - **Aviso de nueva versión**: al abrir la app consulta la última release de GitHub; si hay una más nueva aparece una campanita arriba que abre la descarga directa del APK (`releases/latest/download/MatTube.apk`).
