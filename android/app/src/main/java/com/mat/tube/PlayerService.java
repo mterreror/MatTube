@@ -28,8 +28,10 @@ import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.MediaItem;
 import com.google.android.exoplayer2.PlaybackException;
 import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.Timeline;
 import com.google.android.exoplayer2.Tracks;
 import com.google.android.exoplayer2.audio.AudioAttributes;
+import com.google.android.exoplayer2.source.MediaPeriodId;
 import com.google.android.exoplayer2.trackselection.TrackSelectionOverride;
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
 import com.google.android.exoplayer2.source.MediaSource;
@@ -39,6 +41,7 @@ import com.google.android.exoplayer2.source.SingleSampleMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
 import com.google.android.exoplayer2.text.Cue;
 import com.google.android.exoplayer2.text.CueGroup;
+import com.google.android.exoplayer2.upstream.DefaultAllocator;
 import com.google.android.exoplayer2.upstream.DefaultBandwidthMeter;
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
 
@@ -49,6 +52,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -259,16 +263,50 @@ public class PlayerService extends Service {
         mediaSession.setActive(true);
     }
 
-    /** Crea un ExoPlayer con el búfer de MatTube (arranque y cambio de pista rápidos, cola amplia). */
+    /**
+     * Carga inicial estable (8 s antes de empezar) pero cambio de pista rapido: durante unos
+     * segundos tras cambiar de audio usa un umbral pequeno (1,2 s) para reanudar casi al instante.
+     */
+    private static final class MatTubeLoadControl extends DefaultLoadControl {
+        private static final long PLAYBACK_US = 8_000_000L;
+        private static final long REBUFFER_US = 6_000_000L;
+        private static final long FAST_SWITCH_US = 1_200_000L;
+        private volatile boolean fastAfterSwitch = false;
+
+        MatTubeLoadControl() {
+            super(new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+                    45000, 90000, 8000, 6000,
+                    C.LENGTH_UNSET, true, 0, false);
+        }
+
+        void setFastAfterSwitch(boolean fast) {
+            fastAfterSwitch = fast;
+        }
+
+        @Override
+        public boolean shouldStartPlayback(Timeline timeline, MediaPeriodId mediaPeriodId,
+                                           long bufferedDurationUs, float playbackSpeed,
+                                           boolean rebuffering, long targetLiveOffsetUs) {
+            long min = rebuffering
+                    ? (fastAfterSwitch ? FAST_SWITCH_US : REBUFFER_US)
+                    : PLAYBACK_US;
+            if (targetLiveOffsetUs != C.TIME_UNSET) {
+                min = Math.min(targetLiveOffsetUs / 2, min);
+            }
+            return min <= 0 || bufferedDurationUs >= min;
+        }
+    }
+
+    private final Map<ExoPlayer, MatTubeLoadControl> loadControls = new java.util.WeakHashMap<>();
+
+    /** Crea un ExoPlayer con el búfer de MatTube (8 s para arrancar, 6 s tras corte, 45-90 s de cola). */
     private ExoPlayer newPlayer(DefaultBandwidthMeter bm) {
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(45000, 90000, 1500, 3000)
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build();
+        MatTubeLoadControl loadControl = new MatTubeLoadControl();
         ExoPlayer p = new ExoPlayer.Builder(this)
                 .setLoadControl(loadControl)
                 .setBandwidthMeter(bm)
                 .build();
+        loadControls.put(p, loadControl);
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -656,8 +694,20 @@ public class PlayerService extends Service {
         return "";
     }
 
+    private void markFastTrackSwitch() {
+        final MatTubeLoadControl lc = loadControls.get(player);
+        if (lc == null) return;
+        lc.setFastAfterSwitch(true);
+        main.postDelayed(() -> {
+            MatTubeLoadControl cur = loadControls.get(player);
+            if (cur != null) cur.setFastAfterSwitch(false);
+        }, 4000);
+    }
+
     public void setAudioTrack(String id) {
-        selectedAudioTrackId = id == null ? "" : id;
+        String next = id == null ? "" : id;
+        if (!next.equals(selectedAudioTrackId)) markFastTrackSwitch();
+        selectedAudioTrackId = next;
         applyTrackSelection();
     }
 

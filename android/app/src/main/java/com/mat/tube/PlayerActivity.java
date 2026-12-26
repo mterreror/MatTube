@@ -48,12 +48,8 @@ public class PlayerActivity extends Activity {
 
     private final Runnable hider = new Runnable() {
         @Override public void run() {
-            PlayerService s = PlayerService.instance;
-            if (s == null) return;
-            try {
-                JSONObject st = new JSONObject(s.getStateJson());
-                if (st.optBoolean("playing", false)) setControlsVisible(false);
-            } catch (Throwable ignored) { }
+            // Ocultar siempre tras la inactividad, tambien en pausa (p. ej. tras pulsar Enter)
+            setControlsVisible(false);
         }
     };
 
