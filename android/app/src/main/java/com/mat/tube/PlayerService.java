@@ -44,6 +44,7 @@ import com.google.android.exoplayer2.text.CueGroup;
 import com.google.android.exoplayer2.upstream.DefaultAllocator;
 import com.google.android.exoplayer2.upstream.DefaultBandwidthMeter;
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
+import com.google.android.exoplayer2.upstream.DefaultLoadErrorHandlingPolicy;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -268,14 +269,14 @@ public class PlayerService extends Service {
      * segundos tras cambiar de audio usa un umbral pequeno (1,2 s) para reanudar casi al instante.
      */
     private static final class MatTubeLoadControl extends DefaultLoadControl {
-        private static final long PLAYBACK_US = 8_000_000L;
-        private static final long REBUFFER_US = 6_000_000L;
+        private static final long PLAYBACK_US = 15_000_000L;
+        private static final long REBUFFER_US = 8_000_000L;
         private static final long FAST_SWITCH_US = 1_200_000L;
         private volatile boolean fastAfterSwitch = false;
 
         MatTubeLoadControl() {
             super(new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-                    45000, 90000, 8000, 6000,
+                    47000, 90000, 15000, 8000,
                     C.LENGTH_UNSET, true, 0, false);
         }
 
@@ -299,7 +300,7 @@ public class PlayerService extends Service {
 
     private final Map<ExoPlayer, MatTubeLoadControl> loadControls = new java.util.WeakHashMap<>();
 
-    /** Crea un ExoPlayer con el búfer de MatTube (8 s para arrancar, 6 s tras corte, 45-90 s de cola). */
+    /** Crea un ExoPlayer con el búfer de MatTube (15 s para arrancar, 8 s tras corte, cola amplia). */
     private ExoPlayer newPlayer(DefaultBandwidthMeter bm) {
         MatTubeLoadControl loadControl = new MatTubeLoadControl();
         ExoPlayer p = new ExoPlayer.Builder(this)
@@ -425,6 +426,7 @@ public class PlayerService extends Service {
         }
         if (curLive) return;
         if (player.getPlaybackState() != Player.STATE_READY || !player.getPlayWhenReady()) return;
+        if (player.getCurrentPosition() < 15000) return; // no precargar en los primeros segundos
         long dur = player.getDuration();
         if (dur <= 0 || dur == C.TIME_UNSET) return;
         long rem = dur - player.getCurrentPosition();
@@ -930,6 +932,11 @@ public class PlayerService extends Service {
         return new SingleSampleMediaSource.Factory(dsf).createMediaSource(sc, C.TIME_UNSET);
     }
 
+    private ProgressiveMediaSource.Factory progressiveFactory(DefaultHttpDataSource.Factory dsf) {
+        return new ProgressiveMediaSource.Factory(dsf)
+                .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(8));
+    }
+
     /** Construye la fuente con video + todas las pistas de audio + todos los subtitulos. */
     private MediaSource buildSource(JSONObject src, DefaultBandwidthMeter bm) throws Exception {
         DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
@@ -940,11 +947,13 @@ public class PlayerService extends Service {
                 .setTransferListener(bm);
         List<MediaSource> parts = new ArrayList<>();
         if (src.optBoolean("hls", false)) {
-            parts.add(new HlsMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("hlsUrl"))));
+            parts.add(new HlsMediaSource.Factory(dsf)
+                    .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(8))
+                    .createMediaSource(MediaItem.fromUri(src.getString("hlsUrl"))));
         } else if (src.optBoolean("muxed", false)) {
-            parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl"))));
+            parts.add(progressiveFactory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl"))));
         } else {
-            parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl"))));
+            parts.add(progressiveFactory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl"))));
             JSONArray audioList = src.optJSONArray("audioList");
             if (audioList != null) {
                 for (int i = 0; i < audioList.length(); i++) {
@@ -952,7 +961,7 @@ public class PlayerService extends Service {
                     if (a == null) continue;
                     String au = a.optString("url", "");
                     if (!au.isEmpty()) {
-                        parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(au)));
+                        parts.add(progressiveFactory(dsf).createMediaSource(MediaItem.fromUri(au)));
                     }
                 }
             }
