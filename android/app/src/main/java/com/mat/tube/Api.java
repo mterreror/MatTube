@@ -160,6 +160,8 @@ public final class Api {
 
     public static String handle(String method, String argsJson) throws Exception {
         JSONObject a = (argsJson == null || argsJson.trim().isEmpty()) ? new JSONObject() : new JSONObject(argsJson);
+        // Aviso de nueva version (consulta GitHub): no necesita inicializar NewPipeExtractor
+        if ("updateCheck".equals(method)) return UpdateChecker.check();
         // Cuenta de Google (OAuth + YouTube Data API): no necesita inicializar NewPipeExtractor
         if (method != null && method.startsWith("google")) return Google.handle(method, a);
         init();

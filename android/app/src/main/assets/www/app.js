@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.2';
+const VERSION = qs.get('ver') || '0.5.3';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -24,6 +24,7 @@ const I = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.9-3"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3"/><path d="M20 20v-4h-4"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
 };
 
 function ic(name, size = 20) {
@@ -796,6 +797,47 @@ function pollPlayer() {
   setTimeout(pollPlayer, 700);
 }
 
+// ---------- aviso de nueva version ----------
+
+const UPDATE = {
+  version: '',
+  downloadUrl: 'https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk',
+  releaseUrl: 'https://github.com/mterreror/MatTube/releases/latest',
+};
+function parseVersion(v) {
+  return String(v || '').replace(/^v/i, '').split(/[^0-9]+/).filter(Boolean).map((n) => parseInt(n, 10) || 0);
+}
+function isNewerVersion(latest, current) {
+  const a = parseVersion(latest), b = parseVersion(current);
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a[i] || 0, y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+async function checkForUpdates() {
+  let r;
+  try { r = await callApi('updateCheck', {}); } catch (e) { return; }
+  const latest = String((r && r.version) || '').replace(/^v/i, '').trim();
+  if (!latest || !isNewerVersion(latest, VERSION)) return;
+  UPDATE.version = latest;
+  if (r.downloadUrl) UPDATE.downloadUrl = r.downloadUrl;
+  if (r.releaseUrl) UPDATE.releaseUrl = r.releaseUrl;
+  const bell = $('#update-bell');
+  if (bell) {
+    const label = 'Nueva versión disponible: v' + latest + '. Pulsa para descargar.';
+    bell.classList.add('show');
+    bell.title = label;
+    bell.setAttribute('aria-label', label);
+  }
+}
+function openUpdateDownload() {
+  const url = UPDATE.downloadUrl || 'https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk';
+  try { Android.openUrl(url); }
+  catch (e) { toast('No se pudo abrir la descarga: ' + url, 'error', 4500); }
+}
+
 // ---------- arranque ----------
 
 // En TV el campo de búsqueda se enfoca con el D-pad sin abrir el teclado en pantalla;
@@ -836,7 +878,10 @@ window.addEventListener('DOMContentLoaded', function () {
   buildNav();
   $('#ver-side').textContent = 'v' + VERSION;
   $('#ver-top').textContent = 'v' + VERSION;
+  const bell = $('#update-bell');
+  if (bell) bell.innerHTML = ic('bell', 21);
   setupTvSearchInput();
+  checkForUpdates();
   $('#search-form').addEventListener('submit', function (e) { e.preventDefault(); doSearch($('#q').value); });
   syncPrefs();
   $('#mini-thumb').onclick = function () { PAction('open'); };
