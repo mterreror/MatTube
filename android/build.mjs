@@ -22,7 +22,7 @@ const KS_PASS = 'mattube123';
 const KS_ALIAS = 'mattube';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const VERSION_NAME = pkg.version || '0.5.6';
+const VERSION_NAME = pkg.version || '0.5.7';
 const VERSION_CODE = Number(VERSION_NAME.split('.').map((n) => parseInt(n, 10) || 0).reduce((a, b) => a * 100 + b, 0)) || 5;
 const MIN_SDK = 22; // Android 5.1 / Fire OS 5
 const OUT_NAME = `MatTube-v${VERSION_NAME}.apk`;

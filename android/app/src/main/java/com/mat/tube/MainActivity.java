@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 19) WebView.setWebContentsDebuggingEnabled(true);
         setContentView(webView);
 
-        String version = "0.5.6";
+        String version = "0.5.7";
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) { }
@@ -177,6 +177,30 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String deviceInfo() {
             return "{\"tv\":" + (isTV ? "true" : "false") + ",\"sdk\":" + Build.VERSION.SDK_INT + "}";
+        }
+
+        @JavascriptInterface
+        public void closeApp() {
+            runOnUiThread(() -> {
+                try {
+                    if (PlayerService.instance != null) {
+                        Intent svc = new Intent(MainActivity.this, PlayerService.class);
+                        svc.setAction(PlayerService.ACTION_STOP);
+                        startService(svc);
+                    }
+                } catch (Throwable ignored) { }
+                try {
+                    if (webView != null) {
+                        webView.removeJavascriptInterface("Android");
+                        webView.stopLoading();
+                    }
+                } catch (Throwable ignored) { }
+                try {
+                    finishAndRemoveTask();
+                } catch (Throwable t) {
+                    finish();
+                }
+            });
         }
     }
 

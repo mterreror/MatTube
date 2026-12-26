@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.6';
+const VERSION = qs.get('ver') || '0.5.7';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -329,8 +329,14 @@ const NAVS = [
 function buildNav() {
   const mkSide = (n) => '<button class="nav-item" data-nav="' + n[0] + '" onclick="go({name:\'' + n[0] + '\'})">' + ic(n[2], 19) + '<span>' + n[1] + '</span></button>';
   const mkBottom = (n) => '<button data-nav="' + n[0] + '" onclick="go({name:\'' + n[0] + '\'})">' + ic(n[2], 21) + '<span class="lbl">' + n[1] + '</span></button>';
-  $('#sidenav').innerHTML = NAVS.map(mkSide).join('');
-  $('#bottomnav').innerHTML = NAVS.map(mkBottom).join('');
+  $('#sidenav').innerHTML = NAVS.map(mkSide).join('') +
+    '<button class="nav-item" onclick="closeApp()">' + ic('close', 19) + '<span>Cerrar</span></button>';
+  $('#bottomnav').innerHTML = NAVS.map(mkBottom).join('') +
+    '<button onclick="closeApp()">' + ic('close', 21) + '<span class="lbl">Cerrar</span></button>';
+}
+function closeApp() {
+  try { Android.closeApp(); }
+  catch (e) { try { window.close(); } catch (e2) { /* ignore */ } }
 }
 function updateNav() {
   const map = { home: 'home', subs: 'subs', playlists: 'playlists', playlist: 'playlists', history: 'history', settings: 'settings', about: 'about' };
