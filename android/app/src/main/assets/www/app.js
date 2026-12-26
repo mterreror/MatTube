@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.5';
+const VERSION = qs.get('ver') || '0.5.6';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -492,20 +492,18 @@ function drawVideo() {
   const view = $('#view');
   const st = PState();
   const isCur = st.id === info.id && st.status !== 'idle';
-  const desc = (info.description || '').trim();
   const sub = isSubscribed(info.channelId);
   let html = '<div class="video-head">' +
     '<div class="thumb"><img src="' + esc(info.thumbnail || thumbOf(info)) + '" alt="" onerror="this.style.visibility=\'hidden\'">' +
     (info.live ? '<span class="badge live">EN VIVO</span>' : info.duration ? '<span class="badge">' + fmtDur(info.duration) + '</span>' : '') + '</div>' +
     '<div style="min-width:0;flex:1 1 auto"><h1 class="video-title">' + esc(info.title) + '</h1>' +
-    '<div class="meta-row">' + (info.views ? '<span>' + fmtViews(info.views) + '</span>' : '') + (info.likes ? '<span>' + fmtViews(info.likes).replace('vistas', 'me gusta') + '</span>' : '') + (info.live ? '<span>● EN VIVO</span>' : '') + '</div></div></div>';
+    '<div class="meta-row">' + (info.views ? '<span>' + fmtViews(info.views) + '</span>' : '') + (info.live ? '<span>● EN VIVO</span>' : '') + '</div></div></div>';
   html += '<div class="play-row">' + (isCur
     ? '<button class="btn primary" onclick="PAction(\'open\')">' + ic('play', 18) + ' Abrir reproductor</button>'
     : '<button class="btn primary" onclick="playCurrentVideo()">' + ic('play', 18) + ' Reproducir</button>') + '</div>';
   html += '<div class="chan-row"><div class="avatar">' + esc((info.uploader || '?')[0].toUpperCase()) + '</div>' +
     '<div class="name" onclick="goChannelFromVideo()">' + esc(info.uploader) + '</div>' +
     '<button class="btn small ' + (sub ? 'good' : '') + '" onclick="toggleSubFromVideo()">' + (sub ? ic('check', 15) + ' Siguiendo' : ic('plus', 15) + ' Suscribirse') + '</button></div>';
-  if (desc) html += '<div class="desc">' + esc(desc) + '</div>';
   if (info.related && info.related.length) {
     html += '<div class="section-title">Relacionados</div><div class="grid">' + info.related.map((r, i) => cardHtml(r, 'openRelated(' + i + ')')).join('') + '</div>';
   }

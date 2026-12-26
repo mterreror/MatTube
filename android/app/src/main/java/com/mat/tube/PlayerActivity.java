@@ -28,7 +28,7 @@ public class PlayerActivity extends Activity {
     private LinearLayout topBar, bottomBar;
     private TextView titleView, timeView, errorView;
     private SeekBar seekBar;
-    private ImageButton playBtn, autoBtn;
+    private ImageButton playBtn, autoBtn, prevBtn, nextBtn, stopBtn;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean dragging = false;
@@ -64,11 +64,16 @@ public class PlayerActivity extends Activity {
         b.setBackgroundColor(Color.TRANSPARENT);
         b.setScaleType(ImageButton.ScaleType.CENTER);
         b.setPadding(dp(8), dp(8), dp(8), dp(8));
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(false);
         ViewGroup.MarginLayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
         ((LinearLayout.LayoutParams) lp).setMargins(dp(6), 0, dp(6), 0);
         b.setLayoutParams(lp);
         b.setOnClickListener(l);
-        b.setOnFocusChangeListener((v, has) -> v.setBackgroundColor(has ? Color.parseColor("#33FFFFFF") : Color.TRANSPARENT));
+        b.setOnFocusChangeListener((v, has) -> {
+            v.setBackgroundColor(has ? Color.parseColor("#33FFFFFF") : Color.TRANSPARENT);
+            if (has) showControlsTemporarily();
+        });
         return b;
     }
 
@@ -82,6 +87,8 @@ public class PlayerActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
 
         surfaceView = new SurfaceView(this);
+        surfaceView.setFocusable(true);
+        surfaceView.setFocusableInTouchMode(true);
         root.addView(surfaceView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) {
@@ -145,7 +152,7 @@ public class PlayerActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        ImageButton prevBtn = iconBtn(android.R.drawable.ic_media_previous, 48, v -> {
+        prevBtn = iconBtn(android.R.drawable.ic_media_previous, 48, v -> {
             PlayerService s = PlayerService.instance;
             if (s != null) s.prev();
             showControlsTemporarily();
@@ -156,12 +163,12 @@ public class PlayerActivity extends Activity {
             refresh();
             showControlsTemporarily();
         });
-        ImageButton nextBtn = iconBtn(android.R.drawable.ic_media_next, 48, v -> {
+        nextBtn = iconBtn(android.R.drawable.ic_media_next, 48, v -> {
             PlayerService s = PlayerService.instance;
             if (s != null) s.next();
             showControlsTemporarily();
         });
-        ImageButton stopBtn = iconBtn(android.R.drawable.ic_menu_close_clear_cancel, 44, v -> {
+        stopBtn = iconBtn(android.R.drawable.ic_menu_close_clear_cancel, 44, v -> {
             PlayerService s = PlayerService.instance;
             if (s != null) s.stopPlayback();
             finish();
@@ -183,6 +190,8 @@ public class PlayerActivity extends Activity {
 
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
+        seekBar.setFocusable(false);
+        seekBar.setFocusableInTouchMode(false);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) { }
             @Override public void onStartTrackingTouch(SeekBar sb) { dragging = true; }
@@ -200,6 +209,7 @@ public class PlayerActivity extends Activity {
         root.addView(bottomBar, bp);
 
         setContentView(root);
+        surfaceView.requestFocus();
         setControlsVisible(true);
         showControlsTemporarily();
     }
@@ -268,16 +278,42 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    private boolean isInside(View v, View parent) {
+        while (v != null) {
+            if (v == parent) return true;
+            android.view.ViewParent p = v.getParent();
+            v = p instanceof View ? (View) p : null;
+        }
+        return false;
+    }
+
+    private boolean isControlFocused() {
+        View f = getCurrentFocus();
+        if (f == null) return false;
+        return isInside(f, topBar) || isInside(f, bottomBar);
+    }
+
     private void setControlsVisible(boolean visible) {
         controlsVisible = visible;
         topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
         bottomBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) {
+            View f = getCurrentFocus();
+            if (isControlFocused() && f != null) f.clearFocus();
+            if (surfaceView != null) surfaceView.requestFocus();
+        }
     }
 
     private void showControlsTemporarily() {
         setControlsVisible(true);
         ui.removeCallbacks(hider);
         ui.postDelayed(hider, 4000);
+    }
+
+    private void showControlsAndFocus() {
+        setControlsVisible(true);
+        if (playBtn != null) playBtn.requestFocus();
+        showControlsTemporarily();
     }
 
     @Override
@@ -304,6 +340,7 @@ public class PlayerActivity extends Activity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         PlayerService s = PlayerService.instance;
         if (s == null) return super.onKeyDown(keyCode, event);
+        final boolean onControls = controlsVisible && isControlFocused();
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
@@ -311,32 +348,60 @@ public class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PLAY:
             case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                if (onControls) return super.onKeyDown(keyCode, event);
                 s.toggle();
                 refresh();
                 showControlsTemporarily();
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (onControls) return super.onKeyDown(keyCode, event);
+                s.seekBy(-10000);
+                showControlsTemporarily();
+                return true;
             case KeyEvent.KEYCODE_MEDIA_REWIND:
                 s.seekBy(-10000);
                 showControlsTemporarily();
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (onControls) return super.onKeyDown(keyCode, event);
+                s.seekBy(10000);
+                showControlsTemporarily();
+                return true;
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                 s.seekBy(10000);
                 showControlsTemporarily();
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
+                if (!controlsVisible) return true;
+                if (!isControlFocused()) {
+                    playBtn.requestFocus();
+                    showControlsTemporarily();
+                    return true;
+                }
+                if (getCurrentFocus() != autoBtn) {
+                    autoBtn.requestFocus();
+                    showControlsTemporarily();
+                }
+                return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (!controlsVisible) return true;
+                if (!isControlFocused() || getCurrentFocus() == autoBtn) {
+                    playBtn.requestFocus();
+                    showControlsTemporarily();
+                }
+                return true;
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_INFO:
-                setControlsVisible(!controlsVisible);
-                if (controlsVisible) showControlsTemporarily();
+                if (controlsVisible) setControlsVisible(false);
+                else showControlsAndFocus();
                 return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT:
                 s.next();
+                showControlsTemporarily();
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
                 s.prev();
+                showControlsTemporarily();
                 return true;
             default:
                 return super.onKeyDown(keyCode, event);

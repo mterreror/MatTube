@@ -1,7 +1,7 @@
 {
   "name": "mattube",
   "productName": "MatTube",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Reproductor de YouTube sin anuncios para escritorio (yt-dlp + mpv)",
   "main": "src/main/main.js",
   "author": "MatTube",

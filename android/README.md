@@ -34,7 +34,7 @@ android/
 node android/build.mjs
 ```
 
-Salida: `android/MatTube.apk` y `android/MatTube-v0.5.5.apk` (firmados con `android/keystore/mattube.jks` si no existe se crea solo).
+Salida: `android/MatTube.apk` y `android/MatTube-v0.5.6.apk` (firmados con `android/keystore/mattube.jks` si no existe se crea solo).
 Requiere el Android SDK (build-tools 34, platform android-34) en `%LOCALAPPDATA%\Android\Sdk`.
 
 ## Cómo funciona
