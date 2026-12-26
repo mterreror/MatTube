@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.10';
+const VERSION = qs.get('ver') || '0.5.11';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',

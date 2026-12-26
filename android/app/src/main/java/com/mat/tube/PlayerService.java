@@ -28,7 +28,9 @@ import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.MediaItem;
 import com.google.android.exoplayer2.PlaybackException;
 import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.Tracks;
 import com.google.android.exoplayer2.audio.AudioAttributes;
+import com.google.android.exoplayer2.trackselection.TrackSelectionOverride;
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
@@ -100,6 +102,7 @@ public class PlayerService extends Service {
     private JSONArray subtitleTracks = new JSONArray();  // subtítulos únicos: {key,label,lang,auto,url,ext}
     private String selectedAudioTrackId = "";            // vacío = pista original por defecto
     private String selectedSubtitleKey = "";             // vacío = subtítulos desactivados
+    private boolean applyingTracks = false;
 
     public interface CueListener { void onCues(String text); }
     private static volatile CueListener cueListener;
@@ -162,6 +165,10 @@ public class PlayerService extends Service {
         @Override public void onIsPlayingChanged(boolean isPlaying) {
             updateMediaSession();
             updateNotification();
+        }
+
+        @Override public void onTracksChanged(Tracks tracks) {
+            if (!applyingTracks) applyTrackSelection();
         }
 
         @Override public void onCues(CueGroup cueGroup) {
@@ -400,7 +407,7 @@ public class PlayerService extends Service {
             JSONObject src = null;
             try {
                 String infoJson = Api.handle("video", new JSONObject().put("url", url).toString());
-                src = chooseSources(new JSONObject(infoJson), 0, "");
+                src = chooseSources(new JSONObject(infoJson), 0);
             } catch (Throwable ignored) { }
             final JSONObject fsrc = src;
             main.post(() -> {
@@ -409,7 +416,7 @@ public class PlayerService extends Service {
                 if (fsrc == null || !isAutoplayEnabled(PlayerService.this)) return;
                 try {
                     DefaultBandwidthMeter pbm = new DefaultBandwidthMeter.Builder(PlayerService.this).build();
-                    MediaSource ms = buildSource(fsrc, pbm, null);
+                    MediaSource ms = buildSource(fsrc, pbm);
                     ExoPlayer pp = newPlayer(pbm);
                     pp.setMediaSource(ms);
                     pp.setPlayWhenReady(false);
@@ -518,17 +525,14 @@ public class PlayerService extends Service {
                 + "|" + s.optString("ext", "");
     }
 
-    private void setTrackInfo(JSONObject info) {
-        currentInfo = info;
-        Set<String> seenA = new LinkedHashSet<>();
-        List<JSONObject> al = new ArrayList<>();
-        JSONArray auds = info.optJSONArray("audio");
+    private List<JSONObject> collectAudioTracks(JSONArray auds) {
+        java.util.LinkedHashMap<String, JSONObject> map = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, Integer> scores = new java.util.LinkedHashMap<>();
         if (auds != null) {
             for (int i = 0; i < auds.length(); i++) {
                 JSONObject a = auds.optJSONObject(i);
                 if (a == null) continue;
                 String id = audioTrackKey(a);
-                if (!seenA.add(id)) continue;
                 String label = a.optString("langName", "");
                 if (label.isEmpty()) label = a.optString("trackName", "");
                 if (label.isEmpty()) label = a.optString("lang", "");
@@ -536,53 +540,86 @@ public class PlayerService extends Service {
                 String lang = a.optString("lang", "");
                 if (!lang.isEmpty() && !label.contains(lang)) label += " (" + lang + ")";
                 boolean orig = a.optBoolean("original", false);
-                String type = a.optString("trackType", "");
-                if (orig) label += " · Original";
-                else if ("DUBBED".equals(type)) label += " · Doblaje";
-                else if ("DESCRIPTIVE".equals(type)) label += " · Descripción";
-                try {
-                    JSONObject t = new JSONObject();
-                    t.put("id", id);
-                    t.put("label", label);
-                    t.put("original", orig);
-                    al.add(t);
-                } catch (Throwable ignored) { }
+                int score = (isM4aJson(a) ? 100000000 : 0) + Math.max(0, a.optInt("bitrate", 0));
+                if (!map.containsKey(id)) {
+                    try {
+                        JSONObject t = new JSONObject();
+                        t.put("id", id);
+                        t.put("label", label);
+                        t.put("original", orig);
+                        t.put("url", a.optString("url", ""));
+                        map.put(id, t);
+                        scores.put(id, score);
+                    } catch (Throwable ignored) { }
+                } else if (score > scores.get(id)) {
+                    JSONObject t = map.get(id);
+                    try {
+                        t.put("url", a.optString("url", ""));
+                        if (orig) t.put("original", true);
+                    } catch (Throwable ignored) { }
+                    scores.put(id, score);
+                }
             }
         }
-        Collections.sort(al, (x, y) -> Boolean.compare(y.optBoolean("original", false), x.optBoolean("original", false)));
-        JSONArray outAudio = new JSONArray();
-        for (JSONObject t : al) outAudio.put(t);
-        audioTracks = outAudio;
+        List<JSONObject> list = new ArrayList<>(map.values());
+        if (list.size() == 1) {
+            JSONObject t = list.get(0);
+            if (t.optBoolean("original", false)) {
+                try { t.put("label", t.optString("label", "Audio") + " \u00b7 Original"); } catch (Throwable ignored) { }
+            }
+        } else {
+            for (JSONObject t : list) {
+                try { t.put("label", t.optString("label", "Audio") + (t.optBoolean("original", false) ? " \u00b7 Original" : " \u00b7 Doblaje")); } catch (Throwable ignored) { }
+            }
+        }
+        Collections.sort(list, (x, y) -> Boolean.compare(y.optBoolean("original", false), x.optBoolean("original", false)));
+        return list;
+    }
 
-        Set<String> seenS = new LinkedHashSet<>();
-        List<JSONObject> sl = new ArrayList<>();
-        JSONArray subs = info.optJSONArray("subtitles");
+    private List<JSONObject> collectSubtitleTracks(JSONArray subs) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<JSONObject> list = new ArrayList<>();
         if (subs != null) {
             for (int i = 0; i < subs.length(); i++) {
                 JSONObject s = subs.optJSONObject(i);
                 if (s == null) continue;
                 String key = subtitleKey(s);
-                if (!seenS.add(key)) continue;
+                if (!seen.add(key)) continue;
                 boolean auto = s.optBoolean("auto", false);
                 String name = s.optString("name", "");
                 if (name.isEmpty()) name = s.optString("lang", "");
                 try {
                     JSONObject t = new JSONObject();
                     t.put("key", key);
-                    t.put("label", name + (auto ? " (automático)" : ""));
+                    t.put("label", name + (auto ? " (autom\u00e1tico)" : ""));
                     t.put("lang", s.optString("lang", ""));
                     t.put("auto", auto);
                     t.put("url", s.optString("url", ""));
                     t.put("ext", s.optString("ext", ""));
-                    sl.add(t);
+                    list.add(t);
                 } catch (Throwable ignored) { }
             }
         }
-        Collections.sort(sl, (x, y) -> Boolean.compare(x.optBoolean("auto", false), y.optBoolean("auto", false)));
-        JSONArray outSubs = new JSONArray();
-        for (JSONObject t : sl) outSubs.put(t);
-        subtitleTracks = outSubs;
+        Collections.sort(list, (x, y) -> Boolean.compare(x.optBoolean("auto", false), y.optBoolean("auto", false)));
+        return list;
+    }
 
+    private void setTrackInfo(JSONObject info) {
+        currentInfo = info;
+        JSONArray outAudio = new JSONArray();
+        for (JSONObject t : collectAudioTracks(info.optJSONArray("audio"))) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", t.optString("id", ""));
+                o.put("label", t.optString("label", "Audio"));
+                o.put("original", t.optBoolean("original", false));
+                outAudio.put(o);
+            } catch (Throwable ignored) { }
+        }
+        audioTracks = outAudio;
+        JSONArray outSubs = new JSONArray();
+        for (JSONObject t : collectSubtitleTracks(info.optJSONArray("subtitles"))) outSubs.put(t);
+        subtitleTracks = outSubs;
         if (!selectedAudioTrackId.isEmpty()) {
             boolean found = false;
             for (int i = 0; i < audioTracks.length(); i++) {
@@ -621,39 +658,84 @@ public class PlayerService extends Service {
 
     public void setAudioTrack(String id) {
         selectedAudioTrackId = id == null ? "" : id;
-        reloadWithSelection();
+        applyTrackSelection();
     }
 
     public void setSubtitle(String key) {
         selectedSubtitleKey = key == null ? "" : key;
-        reloadWithSelection();
+        dispatchCues("");
+        applyTrackSelection();
     }
 
-    private JSONObject selectedSubtitleObj() {
-        if (selectedSubtitleKey.isEmpty()) return null;
-        for (int i = 0; i < subtitleTracks.length(); i++) {
-            JSONObject t = subtitleTracks.optJSONObject(i);
-            if (t != null && selectedSubtitleKey.equals(t.optString("key", ""))) return t;
-        }
-        return null;
-    }
-
-    private void reloadWithSelection() {
-        if (player == null || currentInfo == null || index < 0) return;
+    /** Cambia audio/subtitulo sin recargar: selecciona otro grupo de pistas ya cargado en ExoPlayer. */
+    private void applyTrackSelection() {
+        if (player == null || applyingTracks) return;
         try {
-            boolean wasPlay = player.getPlayWhenReady();
-            resumePosMs = Math.max(0, player.getCurrentPosition());
-            retryCount = 0;
-            sourceAttempt = 0;
-            JSONObject src = chooseSources(currentInfo, 0);
-            startWithSources(src);
-            if (!wasPlay) player.setPlayWhenReady(false);
-        } catch (Throwable t) {
-            status = "error";
-            String m = t.getMessage();
-            errorMsg = "No se pudo cambiar la pista" + (m != null && !m.isEmpty() ? ": " + m : ".");
-            updateNotification();
-        }
+            Tracks tracks = player.getCurrentTracks();
+            if (tracks == null) return;
+            List<Tracks.Group> audioGroups = new ArrayList<>();
+            List<Tracks.Group> textGroups = new ArrayList<>();
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() == C.TRACK_TYPE_AUDIO) audioGroups.add(g);
+                else if (g.getType() == C.TRACK_TYPE_TEXT) textGroups.add(g);
+            }
+            if (audioGroups.isEmpty() && textGroups.isEmpty()) return;
+            com.google.android.exoplayer2.trackselection.TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
+            boolean change = false;
+            if (!audioGroups.isEmpty()) {
+                String wanted = getEffectiveAudioTrackId();
+                int idx = 0;
+                boolean found = false;
+                for (int i = 0; i < audioTracks.length(); i++) {
+                    JSONObject t = audioTracks.optJSONObject(i);
+                    if (t != null && wanted.equals(t.optString("id", ""))) { idx = i; found = true; break; }
+                }
+                if (!found) idx = 0;
+                if (idx >= audioGroups.size()) idx = 0;
+                Tracks.Group g = audioGroups.get(idx);
+                if (!g.isSelected()) {
+                    b.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
+                    b.setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0));
+                    change = true;
+                }
+            }
+            if (selectedSubtitleKey.isEmpty()) {
+                boolean anySelected = false;
+                for (Tracks.Group g : textGroups) if (g.isSelected()) { anySelected = true; break; }
+                if (anySelected) {
+                    b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                    b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+                    change = true;
+                }
+            } else {
+                int idx = -1;
+                for (int i = 0; i < subtitleTracks.length(); i++) {
+                    JSONObject t = subtitleTracks.optJSONObject(i);
+                    if (t != null && selectedSubtitleKey.equals(t.optString("key", ""))) { idx = i; break; }
+                }
+                if (idx >= 0 && idx < textGroups.size()) {
+                    Tracks.Group g = textGroups.get(idx);
+                    if (!g.isSelected()) {
+                        b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+                        b.setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), 0));
+                        change = true;
+                    }
+                } else {
+                    boolean anySelected = false;
+                    for (Tracks.Group g : textGroups) if (g.isSelected()) { anySelected = true; break; }
+                    if (anySelected) {
+                        b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+                        change = true;
+                    }
+                }
+            }
+            if (change) {
+                applyingTracks = true;
+                try { player.setTrackSelectionParameters(b.build()); } finally { applyingTracks = false; }
+            }
+        } catch (Throwable ignored) { }
     }
 
     /** 0 (o ausente) = Automática. */
@@ -683,41 +765,17 @@ public class PlayerService extends Service {
         return v > 0 ? v : autoHeight();
     }
 
-    private JSONObject chooseSources(JSONObject info, int attempt) throws Exception {
-        return chooseSources(info, attempt, selectedAudioTrackId);
-    }
-
     private static boolean isM4aJson(JSONObject a) {
         String mime = a.optString("mime", "");
         String codec = a.optString("codec", "").toLowerCase();
         return mime.contains("audio/mp4") || codec.startsWith("mp4a");
     }
 
-    private JSONObject pickAudio(JSONArray audios, String preferredTrackId) {
-        if (audios == null || audios.length() == 0) return null;
-        JSONObject firstAny = null, firstM4a = null;
-        for (int i = 0; i < audios.length(); i++) {
-            JSONObject a = audios.optJSONObject(i);
-            if (a == null) continue;
-            if (firstAny == null) firstAny = a;
-            if (!isM4aJson(a)) continue;
-            if (firstM4a == null) firstM4a = a;
-            if (preferredTrackId != null && !preferredTrackId.isEmpty()
-                    && preferredTrackId.equals(audioTrackKey(a))) return a;
-        }
-        // Sin selección (o pista no encontrada): preferir siempre la pista original
-        for (int i = 0; i < audios.length(); i++) {
-            JSONObject a = audios.optJSONObject(i);
-            if (a != null && isM4aJson(a) && a.optBoolean("original", false)) return a;
-        }
-        return firstM4a != null ? firstM4a : firstAny;
-    }
-
     /**
-     * Elige las fuentes: HLS para directos; si no, mejor avc1 <= calidad + mejor audio m4a.
-     * attempt 0 = calidad preferida; 1 = siguiente calidad menor; 2/3 = flujo muxed de respaldo.
+     * Elige el video (calidad preferida, o menor calidad / muxed como respaldo) e incluye todas
+     * las pistas de audio y subtitulos en la misma fuente para cambiar de pista sin recargar.
      */
-    private JSONObject chooseSources(JSONObject info, int attempt, String audioTrackId) throws Exception {
+    private JSONObject chooseSources(JSONObject info, int attempt) throws Exception {
         JSONObject out = new JSONObject();
         String hls = info.optString("hls", "");
         if (info.optBoolean("live", false) && !hls.isEmpty()) {
@@ -737,7 +795,6 @@ public class PlayerService extends Service {
                 else adaptive.add(v);
             }
         }
-        // adaptive ya viene ordenado: avc1 primero, altura descendente
         List<JSONObject> fit = new ArrayList<>();
         for (JSONObject v : adaptive) {
             if (v.optInt("height", 0) <= maxH) fit.add(v);
@@ -775,10 +832,16 @@ public class PlayerService extends Service {
             if (!muxedAll.isEmpty()) chosenMuxed = muxedAll.get(0);
             else if (!fit.isEmpty()) chosenVideo = fit.get(0);
         }
+
+        JSONArray subsJson = new JSONArray();
+        for (JSONObject sub : collectSubtitleTracks(info.optJSONArray("subtitles"))) subsJson.put(sub);
+        out.put("subtitleList", subsJson);
+
         if (chosenMuxed != null && chosenVideo == null) {
             out.put("muxed", true);
             out.put("videoUrl", chosenMuxed.getString("url"));
             out.put("height", chosenMuxed.optInt("height", 0));
+            out.put("audioList", new JSONArray());
             return out;
         }
         if (chosenVideo == null) {
@@ -791,8 +854,9 @@ public class PlayerService extends Service {
         }
         out.put("videoUrl", chosenVideo.getString("url"));
         out.put("height", chosenVideo.optInt("height", 0));
-        JSONObject chosenAudio = pickAudio(audios, audioTrackId);
-        if (chosenAudio != null) out.put("audioUrl", chosenAudio.getString("url"));
+        JSONArray audioJson = new JSONArray();
+        for (JSONObject a : collectAudioTracks(audios)) audioJson.put(a);
+        out.put("audioList", audioJson);
         return out;
     }
 
@@ -810,14 +874,14 @@ public class PlayerService extends Service {
                 .setMimeType(mime)
                 .setLanguage(subtitle.optString("lang", ""))
                 .setLabel(subtitle.optString("label", ""))
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .setId("mat-tube-sub")
+                .setSelectionFlags(0)
+                .setId(subtitle.optString("key", "mat-tube-sub"))
                 .build();
         return new SingleSampleMediaSource.Factory(dsf).createMediaSource(sc, C.TIME_UNSET);
     }
 
-    /** Construye la fuente (HLS, muxed o video+audio) con el User-Agent de navegador y el medidor de velocidad. */
-    private MediaSource buildSource(JSONObject src, DefaultBandwidthMeter bm, JSONObject subtitle) throws Exception {
+    /** Construye la fuente con video + todas las pistas de audio + todos los subtitulos. */
+    private MediaSource buildSource(JSONObject src, DefaultBandwidthMeter bm) throws Exception {
         DefaultHttpDataSource.Factory dsf = new DefaultHttpDataSource.Factory()
                 .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
                 .setAllowCrossProtocolRedirects(true)
@@ -831,36 +895,39 @@ public class PlayerService extends Service {
             parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl"))));
         } else {
             parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(src.getString("videoUrl"))));
-            String au = src.optString("audioUrl", "");
-            if (!au.isEmpty()) {
-                parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(au)));
+            JSONArray audioList = src.optJSONArray("audioList");
+            if (audioList != null) {
+                for (int i = 0; i < audioList.length(); i++) {
+                    JSONObject a = audioList.optJSONObject(i);
+                    if (a == null) continue;
+                    String au = a.optString("url", "");
+                    if (!au.isEmpty()) {
+                        parts.add(new ProgressiveMediaSource.Factory(dsf).createMediaSource(MediaItem.fromUri(au)));
+                    }
+                }
             }
         }
-        MediaSource sub = buildSubtitleSource(subtitle, dsf);
-        if (sub != null) parts.add(sub);
+        JSONArray subList = src.optJSONArray("subtitleList");
+        if (subList != null) {
+            for (int i = 0; i < subList.length(); i++) {
+                MediaSource sub = buildSubtitleSource(subList.optJSONObject(i), dsf);
+                if (sub != null) parts.add(sub);
+            }
+        }
         if (parts.size() == 1) return parts.get(0);
         return new MergingMediaSource(parts.toArray(new MediaSource[0]));
     }
 
     private void startWithSources(JSONObject src) throws Exception {
         curHeight = src.optInt("height", 0);
-        JSONObject sub = selectedSubtitleObj();
-        MediaSource ms = buildSource(src, bandwidthMeter, sub);
+        MediaSource ms = buildSource(src, bandwidthMeter);
         freshPrepared = true;
         suppressRebuffer = false;
         dispatchCues("");
         player.setMediaSource(ms);
-        if (sub != null && !sub.optString("lang", "").isEmpty()) {
-            try {
-                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                        .setPreferredTextLanguage(sub.optString("lang", ""))
-                        .setSelectUndeterminedTextLanguage(true)
-                        .build());
-            } catch (Throwable ignored) { }
-        }
         player.prepare();
         if (resumePosMs > 0) {
-            // Recarga tras cambiar calidad/pista: retomar donde iba
+            // Recarga tras reintento de red: retomar donde iba
             player.seekTo(resumePosMs);
         }
         resumePosMs = -1;
