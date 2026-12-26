@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.4';
+const VERSION = qs.get('ver') || '0.5.5';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -25,6 +25,7 @@ const I = {
   trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.9-3"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3"/><path d="M20 20v-4h-4"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r="0.9" fill="currentColor" stroke="none"/>',
 };
 
 function ic(name, size = 20) {
@@ -323,6 +324,7 @@ const NAVS = [
   ['playlists', 'Playlists', 'playlist'],
   ['history', 'Historial', 'history'],
   ['settings', 'Ajustes', 'settings'],
+  ['about', 'Acerca de', 'info'],
 ];
 function buildNav() {
   const mkSide = (n) => '<button class="nav-item" data-nav="' + n[0] + '" onclick="go({name:\'' + n[0] + '\'})">' + ic(n[2], 19) + '<span>' + n[1] + '</span></button>';
@@ -331,7 +333,7 @@ function buildNav() {
   $('#bottomnav').innerHTML = NAVS.map(mkBottom).join('');
 }
 function updateNav() {
-  const map = { home: 'home', subs: 'subs', playlists: 'playlists', playlist: 'playlists', history: 'history', settings: 'settings' };
+  const map = { home: 'home', subs: 'subs', playlists: 'playlists', playlist: 'playlists', history: 'history', settings: 'settings', about: 'about' };
   const active = map[S.view.name] || '';
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-nav') === active));
 }
@@ -353,7 +355,7 @@ async function render() {
   document.body.classList.toggle('no-nav', v.name === 'video');
   updateNav();
   const view = $('#view');
-  const fn = { home: renderHome, search: renderSearch, video: renderVideo, channel: renderChannel, playlist: renderPlaylist, subs: renderSubs, playlists: renderPlaylists, history: renderHistory, settings: renderSettings }[v.name] || renderHome;
+  const fn = { home: renderHome, search: renderSearch, video: renderVideo, channel: renderChannel, playlist: renderPlaylist, subs: renderSubs, playlists: renderPlaylists, history: renderHistory, settings: renderSettings, about: renderAbout }[v.name] || renderHome;
   try { await fn(view, v); }
   catch (e) { view.innerHTML = errorHtml(e.message || String(e)); }
 }
@@ -759,6 +761,29 @@ function toggleAutoplay() {
   try { Android.playerAction('setAutoplay', store.autoplay ? '1' : '0'); } catch (e) { /* ignore */ }
   renderSettings($('#view'));
   toast('Reproducción automática ' + (store.autoplay ? 'activada' : 'desactivada'), 'ok', 1700);
+}
+
+// ---------- acerca de ----------
+
+function contactEmail() {
+  try { Android.openUrl('mailto:mterrero@gmail.com'); } catch (e) { /* ignore */ }
+  toast('Correo de contacto: mterrero@gmail.com', '', 3600);
+}
+function renderAbout(view) {
+  let html = '<div class="page-head"><div><h1>Acerca de</h1><div class="sub">MatTube v' + esc(VERSION) + ' · Android / Android TV / Fire TV</div></div></div>';
+  html += '<div class="about-box">' +
+    '<div class="about-label">Versiones de Android compatibles</div>' +
+    '<div class="about-value">Android 5.1 o superior (API 22+)</div>' +
+    '<div class="about-label" style="margin-top:14px">Televisores</div>' +
+    '<div class="about-value">Android TV y Fire TV (Fire OS 5 o superior)</div>' +
+    '</div>';
+  html += '<div class="about-box">' +
+    '<div class="about-label">Contacto</div>' +
+    '<div class="about-email">mterrero@gmail.com</div>' +
+    '<div class="about-actions"><button class="btn primary" onclick="contactEmail()">Escribir correo</button></div>' +
+    '</div>';
+  html += '<p class="note">MatTube es una app personal sin publicidades: usa NewPipeExtractor y ExoPlayer, no el reproductor oficial de YouTube. No es una app oficial de YouTube.</p>';
+  view.innerHTML = html;
 }
 
 // ---------- mini reproductor ----------
