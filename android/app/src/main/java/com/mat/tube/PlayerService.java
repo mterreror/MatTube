@@ -77,8 +77,8 @@ public class PlayerService extends Service {
     private long curDur = 0;
     private int playToken = 0;
     private int retryCount = 0;
+    private int sourceAttempt = 0;         // intento de fuente: 0 preferida, 1 siguiente calidad, 2/3 muxed de respaldo
     private DefaultBandwidthMeter bandwidthMeter;
-    private volatile int autoCap = 0;      // tope de altura en modo Automática tras un corte (0 = sin tope extra)
     private int curHeight = 0;             // altura de la pista de video actual
     private long resumePosMs = -1;         // posición a retomar al recargar con menor calidad
     private boolean freshPrepared = false; // true desde prepare() hasta el primer READY (no cuenta como corte)
@@ -121,9 +121,8 @@ public class PlayerService extends Service {
                 long d = player.getDuration();
                 if (curDur <= 0 && d > 0 && d != C.TIME_UNSET) curDur = d;
             } else if (state == Player.STATE_BUFFERING) {
-                // READY -> BUFFERING: se quedó sin datos a mitad de reproducción.
-                // Si tarda más de 1,5 s y la calidad es Automática, baja de resolución y recarga.
-                if (prev == Player.STATE_READY && !freshPrepared && !suppressRebuffer) scheduleAutoDowngrade();
+                // Sin cambio automático de resolución: se mantiene la calidad elegida (por defecto 720p)
+                // para no recargar el video ni hacer pausas a mitad de la reproducción.
             } else if (state == Player.STATE_ENDED) {
                 onEnded();
             }
@@ -146,8 +145,9 @@ public class PlayerService extends Service {
             }
             // Reintento automático: muchas veces el primer enlace de YouTube responde 403/HTTP
             // y al volver a resolver el video (URLs frescas) sí reproduce.
-            if (retryCount < 2 && index >= 0 && !"idle".equals(status)) {
+            if (retryCount < 3 && index >= 0 && !"idle".equals(status)) {
                 retryCount++;
+                sourceAttempt = retryCount;
                 status = "loading";
                 errorMsg = "";
                 updateNotification();
@@ -156,7 +156,7 @@ public class PlayerService extends Service {
                 final int token = playToken;
                 main.postDelayed(() -> {
                     if (token == playToken && index == at && !"idle".equals(status)) playIndexInternal(at);
-                }, 1000);
+                }, 800L * retryCount);
                 return;
             }
             status = "error";
@@ -273,6 +273,7 @@ public class PlayerService extends Service {
 
     private void playIndex(int i) {
         retryCount = 0;
+        sourceAttempt = 0;
         resumePosMs = -1;
         downgradesForItem = 0;
         playIndexInternal(i);
@@ -301,7 +302,7 @@ public class PlayerService extends Service {
             try {
                 String infoJson = Api.handle("video", new JSONObject().put("url", url).toString());
                 JSONObject info = new JSONObject(infoJson);
-                JSONObject src = chooseSources(info);
+                JSONObject src = chooseSources(info, sourceAttempt);
                 main.post(() -> {
                     if (token != playToken) return;
                     try {
@@ -354,7 +355,7 @@ public class PlayerService extends Service {
             JSONObject src = null;
             try {
                 String infoJson = Api.handle("video", new JSONObject().put("url", url).toString());
-                src = chooseSources(new JSONObject(infoJson));
+                src = chooseSources(new JSONObject(infoJson), 0);
             } catch (Throwable ignored) { }
             final JSONObject fsrc = src;
             main.post(() -> {
@@ -433,6 +434,7 @@ public class PlayerService extends Service {
         curHeight = nh;
         errorMsg = "";
         retryCount = 0;
+        sourceAttempt = 0;
         resumePosMs = -1;
         downgradesForItem = 0;
         playToken++;
@@ -467,64 +469,11 @@ public class PlayerService extends Service {
     }
 
     /**
-     * Altura para calidad Automática. No usa la velocidad del enlace WiFi (siempre alta),
-     * sino la velocidad real medida por ExoPlayer en reproducciones anteriores:
-     * sin medición: 720p en WiFi y 480p en datos; con ≥14 Mbps medidos sube a 1080p.
+     * Calidad por defecto: 720p estable. No cambia de resolución durante la reproducción para
+     * evitar recargas y pausas al inicio. El usuario puede fijar otra en Ajustes.
      */
     private int autoHeight() {
-        int base = 480;
-        try {
-            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            Network n = cm != null ? cm.getActiveNetwork() : null;
-            NetworkCapabilities nc = n != null ? cm.getNetworkCapabilities(n) : null;
-            if (nc != null) {
-                boolean wifi = nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                        || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
-                if (wifi) {
-                    int measured = getSharedPreferences("mattube", MODE_PRIVATE).getInt("measuredKbps", 0);
-                    if (measured >= 14000) base = 1080;
-                    else if (measured >= 4000) base = 720;
-                    else if (measured >= 1600) base = 480;
-                    else if (measured > 0) base = 360;
-                    else base = 720; // sin medición todavía: valor seguro (antes se elegía 1080p)
-                    int link = nc.getLinkDownstreamBandwidthKbps();
-                    if (link > 0 && link < 900) base = Math.min(base, 360);
-                    else if (link > 0 && link < 1500) base = Math.min(base, 480);
-                } else {
-                    base = 480; // datos móviles
-                }
-            }
-        } catch (Throwable ignored) { }
-        if (autoCap > 0) base = Math.min(base, autoCap);
-        return base;
-    }
-
-    /**
-     * Si a mitad de reproducción se queda sin búfer (READY -> BUFFERING) más de 1,5 s en calidad
-     * Automática, baja un escalón la resolución (1080->720->480->360), guarda el tope para el resto
-     * de la sesión y recarga el video desde la misma posición. No aplica si el usuario fijó calidad.
-     */
-    private void scheduleAutoDowngrade() {
-        if (prefMaxHeight(this) > 0 || curHeight <= 360 || downgradesForItem >= 2) return;
-        final int token = playToken;
-        final int at = index;
-        main.postDelayed(() -> {
-            try {
-                if (token != playToken || at != index || player == null) return;
-                if (player.getPlaybackState() != Player.STATE_BUFFERING || !player.getPlayWhenReady()) return;
-                if (freshPrepared || suppressRebuffer) return;
-                if (curHeight <= 360 || downgradesForItem >= 2) return;
-                downgradesForItem++;
-                int next = curHeight > 720 ? 720 : (curHeight > 480 ? 480 : 360);
-                autoCap = autoCap > 0 ? Math.min(autoCap, next) : next;
-                resumePosMs = Math.max(0, player.getCurrentPosition());
-                status = "loading";
-                errorMsg = "";
-                updateNotification();
-                updateMediaSession();
-                playIndexInternal(index);
-            } catch (Throwable ignored) { }
-        }, 1500);
+        return 720;
     }
 
     private int effectiveMaxHeight() {
@@ -532,8 +481,11 @@ public class PlayerService extends Service {
         return v > 0 ? v : autoHeight();
     }
 
-    /** Elige las fuentes: HLS para directos; si no, mejor avc1 <= calidad + mejor audio m4a. */
-    private JSONObject chooseSources(JSONObject info) throws Exception {
+    /**
+     * Elige las fuentes: HLS para directos; si no, mejor avc1 <= calidad + mejor audio m4a.
+     * attempt 0 = calidad preferida; 1 = siguiente calidad menor; 2/3 = flujo muxed de respaldo.
+     */
+    private JSONObject chooseSources(JSONObject info, int attempt) throws Exception {
         JSONObject out = new JSONObject();
         String hls = info.optString("hls", "");
         if (info.optBoolean("live", false) && !hls.isEmpty()) {
@@ -544,38 +496,57 @@ public class PlayerService extends Service {
         int maxH = effectiveMaxHeight();
         JSONArray videos = info.optJSONArray("video");
         JSONArray audios = info.optJSONArray("audio");
-        JSONObject chosenVideo = null;
-        JSONObject muxed = null;
+        List<JSONObject> adaptive = new ArrayList<>();
+        List<JSONObject> muxedAll = new ArrayList<>();
         if (videos != null) {
             for (int i = 0; i < videos.length(); i++) {
                 JSONObject v = videos.getJSONObject(i);
-                if (v.optBoolean("muxed", false)) {
-                    if (chosenVideo == null && v.optInt("height", 0) <= maxH) muxed = v;
-                    continue;
-                }
-                int h = v.optInt("height", 0);
-                if (h <= maxH) {
-                    chosenVideo = v; // ya vienen ordenados: avc1 primero, altura descendente
-                    break;
-                }
-            }
-            if (chosenVideo == null && !videos.isNull(0)) {
-                // si todos superan maxH, tomar el más bajo disponible
-                int best = Integer.MAX_VALUE;
-                for (int i = 0; i < videos.length(); i++) {
-                    JSONObject v = videos.getJSONObject(i);
-                    if (v.optBoolean("muxed", false)) continue;
-                    int h = v.optInt("height", 0);
-                    if (h > 0 && h < best) { best = h; chosenVideo = v; }
-                }
+                if (v.optBoolean("muxed", false)) muxedAll.add(v);
+                else adaptive.add(v);
             }
         }
-        JSONObject chosenAudio = null;
-        if (audios != null && audios.length() > 0) chosenAudio = audios.getJSONObject(0);
-        if (muxed != null && chosenVideo == null) {
+        // adaptive ya viene ordenado: avc1 primero, altura descendente
+        List<JSONObject> fit = new ArrayList<>();
+        for (JSONObject v : adaptive) {
+            if (v.optInt("height", 0) <= maxH) fit.add(v);
+        }
+        if (fit.isEmpty()) {
+            JSONObject lowest = null;
+            for (JSONObject v : adaptive) {
+                int h = v.optInt("height", 0);
+                if (h > 0 && (lowest == null || h < lowest.optInt("height", 0))) lowest = v;
+            }
+            if (lowest != null) fit.add(lowest);
+        }
+        Collections.sort(muxedAll, (a, b) -> Integer.compare(b.optInt("height", 0), a.optInt("height", 0)));
+        List<JSONObject> muxedFit = new ArrayList<>();
+        for (JSONObject v : muxedAll) {
+            if (v.optInt("height", 0) <= maxH) muxedFit.add(v);
+        }
+        JSONObject chosenVideo = null;
+        JSONObject chosenMuxed = null;
+        if (attempt <= 0) {
+            if (!fit.isEmpty()) chosenVideo = fit.get(0);
+            else if (!muxedFit.isEmpty()) chosenMuxed = muxedFit.get(0);
+        } else if (attempt == 1) {
+            if (fit.size() > 1) chosenVideo = fit.get(1);
+            else if (!muxedFit.isEmpty()) chosenMuxed = muxedFit.get(0);
+            else if (!fit.isEmpty()) chosenVideo = fit.get(0);
+        } else if (attempt == 2) {
+            if (!muxedFit.isEmpty()) chosenMuxed = muxedFit.get(0);
+            else if (!fit.isEmpty()) chosenVideo = fit.get(fit.size() - 1);
+        } else {
+            if (!muxedAll.isEmpty()) chosenMuxed = muxedAll.get(muxedAll.size() - 1);
+            else if (!fit.isEmpty()) chosenVideo = fit.get(fit.size() - 1);
+        }
+        if (chosenVideo == null && chosenMuxed == null) {
+            if (!muxedAll.isEmpty()) chosenMuxed = muxedAll.get(0);
+            else if (!fit.isEmpty()) chosenVideo = fit.get(0);
+        }
+        if (chosenMuxed != null && chosenVideo == null) {
             out.put("muxed", true);
-            out.put("videoUrl", muxed.getString("url"));
-            out.put("height", muxed.optInt("height", 0));
+            out.put("videoUrl", chosenMuxed.getString("url"));
+            out.put("height", chosenMuxed.optInt("height", 0));
             return out;
         }
         if (chosenVideo == null) {
@@ -588,7 +559,9 @@ public class PlayerService extends Service {
         }
         out.put("videoUrl", chosenVideo.getString("url"));
         out.put("height", chosenVideo.optInt("height", 0));
-        if (chosenAudio != null) out.put("audioUrl", chosenAudio.getString("url"));
+        if (audios != null && audios.length() > 0) {
+            out.put("audioUrl", audios.getJSONObject(0).getString("url"));
+        }
         return out;
     }
 

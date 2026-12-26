@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.7';
+const VERSION = qs.get('ver') || '0.5.8';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -70,7 +70,7 @@ function PAction(action, arg) {
 
 // ---------- almacenamiento local ----------
 
-// maxHeight: 0 = Automática (la app elige según la conexión); o 1080/720/480/360
+// maxHeight: 0 = Por defecto (720p estable); o 1080/720/480/360
 // autoplay: Reproducción automática (pasa al siguiente y, al final de la cola, vuelve a empezar)
 const store = { subs: [], playlists: [], history: [], maxHeight: 0, autoplay: true };
 try {
@@ -742,8 +742,8 @@ async function renderSettings(view) {
   syncPrefs();
   await googleRefreshStatus();
   let html = '<div class="page-head"><div><h1>Ajustes</h1><div class="sub">MatTube v' + esc(VERSION) + ' · Android</div></div></div>';
-  html += '<div class="settings-row"><div><div style="font-weight:600">Calidad de video</div><div class="note" style="margin:2px 0 0">Automática usa 720p en WiFi y 480p en datos, sube a 1080p si la conexión aguanta y baja sola si hay cortes (recomendada). También puedes fijar 1080p, 720p, 480p o 360p. Se aplica al próximo video.</div></div>' +
-    '<select onchange="setQuality(this.value)">' + [[0, 'Automática'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map((o) => '<option value="' + o[0] + '"' + (Number(store.maxHeight) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>';
+  html += '<div class="settings-row"><div><div style="font-weight:600">Calidad de video</div><div class="note" style="margin:2px 0 0">Por defecto usa 720p estable y no cambia de resolución durante la reproducción, así no se pausa al iniciar (recomendada). También puedes fijar 1080p, 720p, 480p o 360p. Se aplica al próximo video.</div></div>' +
+    '<select onchange="setQuality(this.value)">' + [[0, 'Por defecto (720p)'], [1080, '1080p'], [720, '720p'], [480, '480p'], [360, '360p']].map((o) => '<option value="' + o[0] + '"' + (Number(store.maxHeight) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>';
   html += '<div class="settings-row"><div style="flex:1 1 220px;min-width:0"><div style="font-weight:600">Reproducción automática</div><div class="note" style="margin:2px 0 0">Al terminar un video pasa al siguiente; si es el último, vuelve a empezar la lista (o repite la pista si es una sola). Si lo desactivas, se detiene al terminar. También puedes cambiarlo con el botón de la barra superior del reproductor.</div></div>' +
     '<button class="switch' + (store.autoplay ? ' on' : '') + '" type="button" role="switch" aria-checked="' + (store.autoplay ? 'true' : 'false') + '" aria-label="Reproducción automática" onclick="toggleAutoplay()"><span></span></button></div>';
   html += '<div class="settings-row"><div><div style="font-weight:600">Versión</div><div class="note" style="margin:2px 0 0">MatTube v' + esc(VERSION) + ' (Android · móvil, tableta y Fire TV)</div></div></div>';
