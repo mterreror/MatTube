@@ -1,6 +1,6 @@
 # Traer playlists y suscripciones desde tu cuenta de YouTube
 
-Estado (MatTube 0.5.0): **implementadas** la 1 (playlist por enlace), la 2 (Google Takeout: el importador sigue en el código pero **su botón se quitó de la interfaz**) y la 4 (inicio de sesión con Google: ventana real de Chrome/Edge + cookies guardadas + botón “Actualizar desde YouTube”). La 3 (cookies del navegador del sistema) se probó y se descartó. Nota: el login dentro de Electron fue rechazado por Google (“Es posible que no sean seguros este navegador o la app”), por eso se usa Chrome real.
+Estado (MatTube 0.5.1): **implementadas** la 1 (playlist por enlace), la 2 (Google Takeout: el importador sigue en el código pero **su botón se quitó de la interfaz**) y la 4 (inicio de sesión con Google: ventana real de Chrome/Edge + cookies guardadas + botón “Actualizar desde YouTube”). La 3 (cookies del navegador del sistema) se probó y se descartó. Nota: el login dentro de Electron fue rechazado por Google (“Es posible que no sean seguros este navegador o la app”), por eso se usa Chrome real.
 
 MatTube no inicia sesión con Google; estas son las vías para traer tus playlists y suscripciones reales, con lo que gana y pierde cada una.
 
