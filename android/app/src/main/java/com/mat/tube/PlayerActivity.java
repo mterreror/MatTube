@@ -2,7 +2,9 @@ package com.mat.tube;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,6 +19,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -27,7 +30,7 @@ import org.json.JSONObject;
 /** Pantalla de reproducción: video (ExoPlayer del servicio) + controles nativos (táctil y D-pad). */
 public class PlayerActivity extends Activity {
     private SurfaceView surfaceView;
-    private LinearLayout topBar, bottomBar;
+    private LinearLayout topBar, bottomBar, loadingBox;
     private TextView titleView, timeView, errorView, subtitleView, audioBtn, subBtn;
     private FrameLayout.LayoutParams subtitleLp;
     private SeekBar seekBar;
@@ -133,6 +136,32 @@ public class PlayerActivity extends Activity {
         errorView.setBackgroundColor(Color.parseColor("#B3000000"));
         errorView.setVisibility(View.GONE);
         root.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        // Indicador animado centrado mientras carga o almacena buffer
+        loadingBox = new LinearLayout(this);
+        loadingBox.setOrientation(LinearLayout.VERTICAL);
+        loadingBox.setGravity(Gravity.CENTER);
+        loadingBox.setPadding(dp(28), dp(22), dp(28), dp(18));
+        GradientDrawable loadingBg = new GradientDrawable();
+        loadingBg.setColor(Color.parseColor("#990A0D14"));
+        loadingBg.setCornerRadius(dp(18));
+        loadingBox.setBackground(loadingBg);
+        loadingBox.setFocusable(false);
+        loadingBox.setClickable(false);
+        ProgressBar loadingSpinner = new ProgressBar(this);
+        loadingSpinner.setIndeterminate(true);
+        loadingSpinner.setIndeterminateTintList(ColorStateList.valueOf(Color.parseColor("#FF8A3D")));
+        loadingBox.addView(loadingSpinner, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView loadingText = new TextView(this);
+        loadingText.setText("Cargando…");
+        loadingText.setTextColor(Color.WHITE);
+        loadingText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        loadingText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams ltlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltlp.topMargin = dp(10);
+        loadingBox.addView(loadingText, ltlp);
+        loadingBox.setVisibility(View.GONE);
+        root.addView(loadingBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         // Subtítulos sobre el video
         subtitleView = new TextView(this);
@@ -302,14 +331,17 @@ public class PlayerActivity extends Activity {
         }
         long pos = st.optLong("position", 0), dur = st.optLong("duration", 0);
         if (dur <= 0) dur = currentDuration();
+        boolean loadingNow = "loading".equals(status) || st.optBoolean("buffering", false);
         if ("error".equals(status) && !err.isEmpty()) {
+            loadingBox.setVisibility(View.GONE);
             errorView.setText(err);
             errorView.setVisibility(View.VISIBLE);
             if (!controlsVisible) showControlsTemporarily();
             timeView.setText(fmt(pos) + " / " + fmt(dur));
         } else {
             errorView.setVisibility(View.GONE);
-            if ("loading".equals(status) || st.optBoolean("buffering", false)) timeView.setText("Cargando…");
+            loadingBox.setVisibility(loadingNow ? View.VISIBLE : View.GONE);
+            if (loadingNow) timeView.setText("Cargando…");
             else if (live) timeView.setText("● EN VIVO");
             else timeView.setText(fmt(pos) + " / " + fmt(dur));
         }
