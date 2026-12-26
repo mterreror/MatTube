@@ -259,10 +259,10 @@ public class PlayerService extends Service {
         mediaSession.setActive(true);
     }
 
-    /** Crea un ExoPlayer con el búfer de MatTube (8 s para arrancar, 16 s tras corte, 45-90 s de cola). */
+    /** Crea un ExoPlayer con el búfer de MatTube (arranque y cambio de pista rápidos, cola amplia). */
     private ExoPlayer newPlayer(DefaultBandwidthMeter bm) {
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(45000, 90000, 8000, 16000)
+                .setBufferDurationsMs(45000, 90000, 1500, 3000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
         ExoPlayer p = new ExoPlayer.Builder(this)

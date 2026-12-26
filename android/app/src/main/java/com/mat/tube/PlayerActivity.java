@@ -358,7 +358,7 @@ public class PlayerActivity extends Activity {
     private void showControlsTemporarily() {
         setControlsVisible(true);
         ui.removeCallbacks(hider);
-        ui.postDelayed(hider, 4000);
+        ui.postDelayed(hider, 10000);
     }
 
     private void showControlsAndFocus() {

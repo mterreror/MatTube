@@ -170,7 +170,7 @@ function layoutCtrlWin() {
   ctrlWin.setBounds({ x: b.x, y: b.y + b.height - CTRL_H, width: b.width, height: CTRL_H });
 }
 
-function showControls(ms = 3200) {
+function showControls(ms = 10000) {
   if (!playerFull || !embedWanted || !mainWindow || mainWindow.isDestroyed()) return;
   const w = ensureCtrlWin();
   layoutCtrlWin();
@@ -196,7 +196,7 @@ function controlsActivity() {
     ctrlTimer = setTimeout(() => {
       ctrlTimer = null;
       hideControls();
-    }, 2400);
+    }, 10000);
   }
 }
 
@@ -215,7 +215,7 @@ function applyFullscreen(fs) {
     mainWindow.setFullScreen(true);
     if (player) player.scriptMessage('osc-visibility', 'never'); // en full usamos nuestra barra
     placeEmbedWin();
-    showControls(3200);
+    showControls(10000);
   } else {
     hideControls();
     if (player) player.scriptMessage('osc-visibility', 'auto');

@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.11';
+const VERSION = qs.get('ver') || '0.5.12';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -871,10 +871,34 @@ function openUpdateDownload() {
 
 // En TV el campo de búsqueda se enfoca con el D-pad sin abrir el teclado en pantalla;
 // el teclado solo aparece al pulsar OK/Enter sobre el campo.
+function focusFirstContentView() {
+  const view = $('#view');
+  if (!view) return;
+  const nodes = view.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+  for (const el of nodes) {
+    if (el.offsetWidth > 0 && el.offsetHeight > 0) {
+      try { el.focus(); } catch (e) { /* ignore */ }
+      return;
+    }
+  }
+  try { view.focus(); } catch (e) { /* ignore */ }
+  view.scrollTop = Math.min(view.scrollHeight, view.scrollTop + Math.max(120, Math.round(view.clientHeight * 0.6)));
+}
+
 function setupTvSearchInput() {
   if (!IS_TV) return;
   const q = $('#q');
   if (!q) return;
+  const form = $('#search-form');
+  if (form) {
+    form.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'Down' || e.keyCode === 40) {
+        e.preventDefault();
+        e.stopPropagation();
+        focusFirstContentView();
+      }
+    });
+  }
   let activating = false;
   const lock = function () {
     if (activating) return;
