@@ -576,7 +576,7 @@ public final class Google {
         c.setRequestMethod(method);
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Accept-Encoding", "identity");
-        c.setRequestProperty("User-Agent", "MatTube/0.5.1 (Android)");
+        c.setRequestProperty("User-Agent", "MatTube/0.5.2 (Android)");
         if (headers != null) {
             for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
         }

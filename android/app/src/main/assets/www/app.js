@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.1';
+const VERSION = qs.get('ver') || '0.5.2';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -424,7 +424,8 @@ function renderHome(view) {
 function doSearch(q) {
   q = String(q || '').trim();
   if (!q) return;
-  const input = $('#q'); if (input) input.value = q;
+  const input = $('#q');
+  if (input) { input.value = q; if (IS_TV) input.blur(); }
   go({ name: 'search', params: { q: q } });
 }
 async function renderSearch(view, v) {
@@ -797,11 +798,45 @@ function pollPlayer() {
 
 // ---------- arranque ----------
 
+// En TV el campo de búsqueda se enfoca con el D-pad sin abrir el teclado en pantalla;
+// el teclado solo aparece al pulsar OK/Enter sobre el campo.
+function setupTvSearchInput() {
+  if (!IS_TV) return;
+  const q = $('#q');
+  if (!q) return;
+  let activating = false;
+  const lock = function () {
+    if (activating) return;
+    q.readOnly = true;
+    q.setAttribute('inputmode', 'none');
+  };
+  const activate = function () {
+    if (!q.readOnly) return;
+    activating = true;
+    q.readOnly = false;
+    q.removeAttribute('inputmode');
+    q.blur();
+    q.focus();
+    activating = false;
+  };
+  lock();
+  q.addEventListener('click', activate);
+  q.addEventListener('keydown', function (e) {
+    if (q.readOnly && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      e.stopPropagation();
+      activate();
+    }
+  });
+  q.addEventListener('blur', lock);
+}
+
 window.addEventListener('DOMContentLoaded', function () {
   document.body.classList.toggle('tv', IS_TV);
   buildNav();
   $('#ver-side').textContent = 'v' + VERSION;
   $('#ver-top').textContent = 'v' + VERSION;
+  setupTvSearchInput();
   $('#search-form').addEventListener('submit', function (e) { e.preventDefault(); doSearch($('#q').value); });
   syncPrefs();
   $('#mini-thumb').onclick = function () { PAction('open'); };

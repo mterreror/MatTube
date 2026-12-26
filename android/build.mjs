@@ -22,7 +22,7 @@ const KS_PASS = 'mattube123';
 const KS_ALIAS = 'mattube';
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const VERSION_NAME = pkg.version || '0.5.1';
+const VERSION_NAME = pkg.version || '0.5.2';
 const VERSION_CODE = Number(VERSION_NAME.split('.').map((n) => parseInt(n, 10) || 0).reduce((a, b) => a * 100 + b, 0)) || 5;
 const MIN_SDK = 22; // Android 5.1 / Fire OS 5
 const OUT_NAME = `MatTube-v${VERSION_NAME}.apk`;
@@ -113,16 +113,16 @@ function allFiles(dir, ext, out = []) {
   return out;
 }
 
-// Parchea NewPipeExtractor para Android < 13: Utils usa URLEncoder/URLDecoder con Charset
-// (API 33) y String.isBlank() (API 33), que provocan NoSuchMethodError en TV antiguos.
+// Parchea NewPipeExtractor para Android < 13: usa URLEncoder/URLDecoder con Charset (API 33),
+// String.isBlank() (API 33), Optional.or()/Optional.stream() (API 33), etc.
 function patchLibs(work, libs) {
-  const patchJava = path.join(HERE, 'patches', 'newpipe', 'org', 'schabi', 'newpipe', 'extractor', 'utils', 'Utils.java');
-  if (!fs.existsSync(patchJava)) return libs;
-  log('compilando parche de NewPipeExtractor (compatibilidad Android < 13).');
+  const patchRoot = path.join(HERE, 'patches', 'newpipe');
+  const patchSources = fs.existsSync(patchRoot) ? allFiles(patchRoot, '.java') : [];
+  if (!patchSources.length) return libs;
+  log('compilando parches de NewPipeExtractor (compatibilidad Android < 13).');
   const patchClasses = path.join(work, 'patchclasses');
   fs.mkdirSync(patchClasses, { recursive: true });
-  const patchClass = path.join(patchClasses, 'org', 'schabi', 'newpipe', 'extractor', 'utils', 'Utils.class');
-  run(JAVAC, ['--release', '8', '-encoding', 'UTF-8', '-nowarn', '-classpath', [ANDROID_JAR, ...libs].join(';'), '-d', patchClasses, patchJava]);
+  run(JAVAC, ['--release', '17', '-encoding', 'UTF-8', '-nowarn', '-classpath', [ANDROID_JAR, ...libs].join(';'), '-d', patchClasses, ...patchSources]);
   let python = 'python';
   try { run(python, ['--version']); } catch { python = 'py'; }
   const patchedDir = path.join(work, 'libs');
@@ -130,7 +130,7 @@ function patchLibs(work, libs) {
   return libs.map((jar) => {
     if (!/^NewPipeExtractor-.*\.jar$/.test(path.basename(jar))) return jar;
     const out = path.join(patchedDir, path.basename(jar));
-    run(python, [path.join(HERE, 'tools', 'patch_newpipe.py'), jar, patchClass, out]);
+    run(python, [path.join(HERE, 'tools', 'patch_newpipe.py'), jar, patchClasses, out]);
     return out;
   });
 }
