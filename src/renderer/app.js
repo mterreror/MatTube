@@ -1409,6 +1409,16 @@ function renderPlayerBar() {
     }
     if (!S.volumeDragging) $('#pb-vol').value = Math.round((st.volume ?? 0.85) * 100);
 
+    const loading = st.status === 'loading';
+    const audioBtn = $('#pb-audio');
+    const subsBtn = $('#pb-subs');
+    const audioTracks = st.audioTracks || [];
+    audioBtn.disabled = loading || !audioTracks.length;
+    audioBtn.title = st.audioLabel ? `Pista de audio: ${st.audioLabel}` : 'Pista de audio';
+    subsBtn.disabled = loading;
+    subsBtn.title = st.subtitleLabel ? `Subtítulos: ${st.subtitleLabel}` : 'Subtítulos (desactivados)';
+    subsBtn.classList.toggle('active', !!st.subtitleTrackId);
+
     const expand = $('#pb-expand');
     const canExpand = !!st.embedded;
     expand.style.display = canExpand ? '' : 'none';
@@ -1489,6 +1499,8 @@ function bindStaticEvents() {
   $('#pb-stop').addEventListener('click', () => API.playerStop());
   $('#pb-prev').addEventListener('click', () => API.playerQueueStep(-1).catch(() => {}));
   $('#pb-next').addEventListener('click', () => API.playerQueueStep(1).catch(() => {}));
+  $('#pb-audio').addEventListener('click', () => API.playerAudioMenu().catch(() => {}));
+  $('#pb-subs').addEventListener('click', () => API.playerSubtitleMenu().catch(() => {}));
   $('#pb-expand').addEventListener('click', async () => {
     try {
       const r = await API.playerSetFullscreen(!S.fullscreen);

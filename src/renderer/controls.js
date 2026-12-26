@@ -76,6 +76,15 @@ function render() {
     $('#fill').style.width = dur > 0 ? Math.min(100, ((st.position || 0) / dur) * 100) + '%' : '0%';
   }
   if (!dragging) $('#vol').value = Math.round((st.volume ?? 0.85) * 100);
+
+  const audioBtn = $('#audio');
+  const subsBtn = $('#subs');
+  const audioTracks = st.audioTracks || [];
+  audioBtn.disabled = loading || !audioTracks.length;
+  audioBtn.title = st.audioLabel ? `Pista de audio: ${st.audioLabel}` : 'Pista de audio';
+  subsBtn.disabled = loading;
+  subsBtn.title = st.subtitleLabel ? `Subtítulos: ${st.subtitleLabel}` : 'Subtítulos (desactivados)';
+  subsBtn.classList.toggle('active', !!st.subtitleTrackId);
 }
 
 function activity() {
@@ -106,6 +115,14 @@ window.addEventListener('DOMContentLoaded', async () => {
     API.playerQueueStep(1).catch(() => {});
   });
   $('#stop').addEventListener('click', () => API.playerStop().catch(() => {}));
+  $('#audio').addEventListener('click', () => {
+    activity();
+    API.playerAudioMenu().catch(() => {});
+  });
+  $('#subs').addEventListener('click', () => {
+    activity();
+    API.playerSubtitleMenu().catch(() => {});
+  });
   $('#exit').addEventListener('click', () => API.playerSetFullscreen(false).catch(() => {}));
 
   const vol = $('#vol');

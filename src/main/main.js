@@ -436,6 +436,66 @@ function updateQueueFromPlay(video, q) {
   }
 }
 
+// Menú nativo de pistas de audio / subtítulos (lo usan la barra inferior y la de pantalla completa)
+function showTrackMenu(kind) {
+  if (!player) return;
+  const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  if (!target) return;
+  if (ctrlTimer) {
+    clearTimeout(ctrlTimer);
+    ctrlTimer = null;
+  }
+  const st = player.getState();
+  const items = [];
+  if (kind === 'audio') {
+    const tracks = st.audioTracks || [];
+    if (!tracks.length) items.push({ label: 'Sin pistas de audio', enabled: false });
+    for (const t of tracks) {
+      items.push({
+        label: t.label,
+        type: 'radio',
+        checked: !!t.selected,
+        click: () => {
+          player.setAudioTrack(t.id);
+          if (playerFull) showControls();
+        },
+      });
+    }
+  } else {
+    const tracks = st.subtitleTracks || [];
+    items.push({
+      label: 'Desactivados',
+      type: 'radio',
+      checked: !st.subtitleTrackId,
+      click: () => {
+        player.setSubtitleTrack(null);
+        if (playerFull) showControls();
+      },
+    });
+    if (!tracks.length) {
+      items.push({ type: 'separator' }, { label: 'Sin subtítulos disponibles', enabled: false });
+    }
+    for (const t of tracks) {
+      items.push({
+        label: t.label,
+        type: 'radio',
+        checked: String(t.id) === String(st.subtitleTrackId),
+        click: () => {
+          player.setSubtitleTrack(t.id);
+          if (playerFull) showControls();
+        },
+      });
+    }
+  }
+  const menu = Menu.buildFromTemplate(items);
+  menu.popup({
+    window: target,
+    callback: () => {
+      if (playerFull) controlsActivity();
+    },
+  });
+}
+
 // Reproduce un video (lo usan player:play, la cola y el autoavance)
 function startPlayback(video, opts, keepFull = false) {
   opts = opts || {};
@@ -594,6 +654,22 @@ function registerIpc() {
   });
   handle('player:state', () => player.getState());
   handle('player:setFullscreen', (fs) => ({ full: applyFullscreen(fs) }));
+  handle('player:audioMenu', () => {
+    showTrackMenu('audio');
+    return true;
+  });
+  handle('player:subtitleMenu', () => {
+    showTrackMenu('subs');
+    return true;
+  });
+  handle('player:setAudioTrack', (id) => {
+    player.setAudioTrack(id);
+    return true;
+  });
+  handle('player:setSubtitleTrack', (id) => {
+    player.setSubtitleTrack(id);
+    return true;
+  });
   handle('controls:activity', () => {
     controlsActivity();
     return true;
