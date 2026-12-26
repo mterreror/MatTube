@@ -113,6 +113,28 @@ function allFiles(dir, ext, out = []) {
   return out;
 }
 
+// Parchea NewPipeExtractor para Android < 13: Utils usa URLEncoder/URLDecoder con Charset
+// (API 33) y String.isBlank() (API 33), que provocan NoSuchMethodError en TV antiguos.
+function patchLibs(work, libs) {
+  const patchJava = path.join(HERE, 'patches', 'newpipe', 'org', 'schabi', 'newpipe', 'extractor', 'utils', 'Utils.java');
+  if (!fs.existsSync(patchJava)) return libs;
+  log('compilando parche de NewPipeExtractor (compatibilidad Android < 13).');
+  const patchClasses = path.join(work, 'patchclasses');
+  fs.mkdirSync(patchClasses, { recursive: true });
+  const patchClass = path.join(patchClasses, 'org', 'schabi', 'newpipe', 'extractor', 'utils', 'Utils.class');
+  run(JAVAC, ['--release', '8', '-encoding', 'UTF-8', '-nowarn', '-classpath', [ANDROID_JAR, ...libs].join(';'), '-d', patchClasses, patchJava]);
+  let python = 'python';
+  try { run(python, ['--version']); } catch { python = 'py'; }
+  const patchedDir = path.join(work, 'libs');
+  fs.mkdirSync(patchedDir, { recursive: true });
+  return libs.map((jar) => {
+    if (!/^NewPipeExtractor-.*\.jar$/.test(path.basename(jar))) return jar;
+    const out = path.join(patchedDir, path.basename(jar));
+    run(python, [path.join(HERE, 'tools', 'patch_newpipe.py'), jar, patchClass, out]);
+    return out;
+  });
+}
+
 function buildApk() {
   fs.rmSync(path.join(BUILD, 'apk'), { recursive: true, force: true });
   const work = path.join(BUILD, 'apk');
@@ -148,9 +170,11 @@ function buildApk() {
   const classpath = [ANDROID_JAR, ...libs].join(';');
   run(JAVAC, ['--release', '8', '-encoding', 'UTF-8', '-nowarn', '-classpath', classpath, '-d', classes, ...javaFiles]);
 
+  const dexLibs = patchLibs(work, libs);
+
   log('D8 (dex)…');
   const classFiles = allFiles(classes, '.class');
-  run(JAVA, ['-Xmx2g', '-cp', R8_JAR, 'com.android.tools.r8.D8', '--release', '--lib', ANDROID_JAR, '--min-api', String(MIN_SDK), '--output', dex, ...classFiles, ...libs]);
+  run(JAVA, ['-Xmx2g', '-cp', R8_JAR, 'com.android.tools.r8.D8', '--release', '--lib', ANDROID_JAR, '--min-api', String(MIN_SDK), '--output', dex, ...classFiles, ...dexLibs]);
   const dexFiles = fs.readdirSync(dex).filter((f) => f.endsWith('.dex'));
   log(`DEX generados: ${dexFiles.join(', ')}`);
 
