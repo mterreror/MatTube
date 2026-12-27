@@ -154,7 +154,7 @@ public class PlayerService extends Service {
             if (state == Player.STATE_READY) {
                 freshPrepared = false;
                 suppressRebuffer = false;
-                status = "playing";
+                if (player != null && player.isPlaying()) status = "playing";
                 long d = player.getDuration();
                 if (curDur <= 0 && d > 0 && d != C.TIME_UNSET) curDur = d;
             } else if (state == Player.STATE_BUFFERING) {
@@ -168,6 +168,7 @@ public class PlayerService extends Service {
         }
 
         @Override public void onIsPlayingChanged(boolean isPlaying) {
+            if (isPlaying && !"error".equals(status) && !"idle".equals(status)) status = "playing";
             updateMediaSession();
             updateNotification();
         }
@@ -288,9 +289,9 @@ public class PlayerService extends Service {
         public boolean shouldStartPlayback(Timeline timeline, MediaPeriodId mediaPeriodId,
                                            long bufferedDurationUs, float playbackSpeed,
                                            boolean rebuffering, long targetLiveOffsetUs) {
-            long min = rebuffering
-                    ? (fastAfterSwitch ? FAST_SWITCH_US : REBUFFER_US)
-                    : PLAYBACK_US;
+            long min = fastAfterSwitch
+                    ? FAST_SWITCH_US
+                    : (rebuffering ? REBUFFER_US : PLAYBACK_US);
             if (targetLiveOffsetUs != C.TIME_UNSET) {
                 min = Math.min(targetLiveOffsetUs / 2, min);
             }
@@ -327,9 +328,11 @@ public class PlayerService extends Service {
         String act = intent != null ? intent.getAction() : null;
         try {
             if (ACTION_PLAY.equals(act)) {
+                boolean switchingFromActive = player != null && !"idle".equals(status) && index >= 0;
                 String q = intent.getStringExtra(EXTRA_QUEUE);
                 int idx = intent.getIntExtra(EXTRA_INDEX, 0);
                 loadQueue(q, idx);
+                if (switchingFromActive) markFastTrackSwitch();
                 playIndex(idx);
             } else if (ACTION_TOGGLE.equals(act)) {
                 toggle();
@@ -541,11 +544,12 @@ public class PlayerService extends Service {
         lastPlaybackState = pst;
         freshPrepared = (pst != Player.STATE_READY);
         suppressRebuffer = false;
-        status = (pst == Player.STATE_READY) ? "playing" : "loading";
+        status = "loading";
         np.addListener(playerListener);
         try { if (videoSurface != null && !surfaceDetached) np.setVideoSurface(videoSurface); } catch (Throwable ignored) { }
         applyVideoTrack();
         np.setPlayWhenReady(true);
+        if (pst == Player.STATE_READY && np.isPlaying()) status = "playing";
         goForeground();
         updateMediaSession();
         updateNotification();
@@ -1040,13 +1044,17 @@ public class PlayerService extends Service {
     void next() {
         if (index + 1 < queue.size()) {
             if (promotePreloaded(index + 1)) return; // el siguiente ya estaba precargado: cambio instantáneo
+            markFastTrackSwitch();
             playIndex(index + 1);
         }
     }
 
     void prev() {
         if (player != null && player.getCurrentPosition() > 4000) { player.seekTo(0); return; }
-        if (index - 1 >= 0) playIndex(index - 1);
+        if (index - 1 >= 0) {
+            markFastTrackSwitch();
+            playIndex(index - 1);
+        }
     }
 
     void seekTo(long ms) {
