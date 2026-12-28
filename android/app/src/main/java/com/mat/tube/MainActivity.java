@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void downloadUpdate(String version, String url) {
+    private void downloadUpdateFile(String version, String url) {
         File tmp = null;
         try {
             File dir = new File(getCacheDir(), "updates");
@@ -112,7 +112,10 @@ public class MainActivity extends Activity {
             int code = c.getResponseCode();
             if (code >= 400) throw new Exception("HTTP " + code);
             long total = -1;
-            try { total = c.getContentLengthLong(); } catch (Throwable ignored) { }
+            try {
+                String cl = c.getHeaderField("Content-Length");
+                if (cl != null && !cl.trim().isEmpty()) total = Long.parseLong(cl.trim());
+            } catch (Throwable ignored) { }
             InputStream is = c.getInputStream();
             FileOutputStream fos = new FileOutputStream(tmp);
             byte[] buf = new byte[16384];
@@ -192,7 +195,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 19) WebView.setWebContentsDebuggingEnabled(true);
         setContentView(webView);
 
-        String version = "0.5.19";
+        String version = "0.5.20";
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) { }
@@ -312,7 +315,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void downloadUpdate(final String version, final String url) {
-            new Thread(() -> downloadUpdate(version, url), "mattube-update").start();
+            new Thread(() -> MainActivity.this.downloadUpdateFile(version, url), "mattube-update").start();
         }
 
         @JavascriptInterface

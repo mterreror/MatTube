@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.19';
+const VERSION = qs.get('ver') || '0.5.20';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -849,17 +849,45 @@ function ensureUpdateOverlay() {
   el.className = 'update-overlay';
   el.innerHTML =
     '<div class="update-card">' +
-      '<h2>Actualizando MatTube</h2>' +
+      '<h2 id="upd-title">Actualización disponible</h2>' +
       '<div class="update-sub">Versión ' + esc(UPDATE.version || '') + '</div>' +
-      '<div class="update-bar"><div id="upd-fill"></div></div>' +
-      '<div class="update-status" id="upd-status">Descargando actualización…</div>' +
-      '<div class="update-actions" id="upd-actions"><button class="btn primary" id="upd-close">Cerrar</button></div>' +
+      '<div class="update-bar" id="upd-bar"><div id="upd-fill"></div></div>' +
+      '<div class="update-status" id="upd-status">Presione OK para actualizar</div>' +
+      '<div class="update-actions show" id="upd-actions">' +
+        '<button class="btn primary" id="upd-confirm">Actualizar</button>' +
+        '<button class="btn" id="upd-cancel">Cancelar</button>' +
+        '<button class="btn primary" id="upd-close" style="display:none">Cerrar</button>' +
+      '</div>' +
     '</div>';
   document.body.appendChild(el);
-  const btn = el.querySelector('#upd-close');
-  if (btn) btn.addEventListener('click', closeUpdateOverlay);
   updateOverlay = el;
+  const confirm = el.querySelector('#upd-confirm');
+  const cancel = el.querySelector('#upd-cancel');
+  const close = el.querySelector('#upd-close');
+  if (confirm) confirm.addEventListener('click', startUpdateDownload);
+  if (cancel) cancel.addEventListener('click', closeUpdateOverlay);
+  if (close) close.addEventListener('click', closeUpdateOverlay);
   return el;
+}
+function showUpdateConfirm() {
+  ensureUpdateOverlay();
+  const title = document.querySelector('#upd-title');
+  const fill = document.querySelector('#upd-fill');
+  const status = document.querySelector('#upd-status');
+  const actions = document.querySelector('#upd-actions');
+  const confirm = document.querySelector('#upd-confirm');
+  const cancel = document.querySelector('#upd-cancel');
+  const close = document.querySelector('#upd-close');
+  const bar = document.querySelector('#upd-bar');
+  if (title) title.textContent = 'Actualización disponible';
+  if (fill) fill.style.width = '0%';
+  if (status) { status.classList.remove('error'); status.textContent = 'Presione OK para actualizar'; }
+  if (actions) actions.classList.add('show');
+  if (confirm) { confirm.style.display = ''; confirm.disabled = false; }
+  if (cancel) cancel.style.display = '';
+  if (close) close.style.display = 'none';
+  if (bar) bar.style.display = 'none';
+  if (confirm) setTimeout(() => { try { confirm.focus(); } catch (e) { /* ignore */ } }, 60);
 }
 function setUpdateProgress(pct, text) {
   ensureUpdateOverlay();
@@ -873,14 +901,36 @@ function setUpdateProgress(pct, text) {
 }
 function showUpdateError(msg) {
   ensureUpdateOverlay();
+  const title = document.querySelector('#upd-title');
   const fill = document.querySelector('#upd-fill');
   const status = document.querySelector('#upd-status');
   const actions = document.querySelector('#upd-actions');
+  const confirm = document.querySelector('#upd-confirm');
+  const cancel = document.querySelector('#upd-cancel');
+  const close = document.querySelector('#upd-close');
+  const bar = document.querySelector('#upd-bar');
+  if (title) title.textContent = 'Error al actualizar';
+  if (bar) bar.style.display = '';
   if (fill) fill.style.width = '0%';
   if (status) { status.classList.add('error'); status.textContent = msg || 'No se pudo actualizar.'; }
   if (actions) actions.classList.add('show');
-  const btn = document.querySelector('#upd-close');
-  if (btn) setTimeout(() => { try { btn.focus(); } catch (e) { /* ignore */ } }, 60);
+  if (confirm) confirm.style.display = 'none';
+  if (cancel) cancel.style.display = 'none';
+  if (close) close.style.display = '';
+  if (close) setTimeout(() => { try { close.focus(); } catch (e) { /* ignore */ } }, 60);
+}
+function startUpdateDownload() {
+  if (!UPDATE.version) return;
+  ensureUpdateOverlay();
+  const title = document.querySelector('#upd-title');
+  const bar = document.querySelector('#upd-bar');
+  const actions = document.querySelector('#upd-actions');
+  if (title) title.textContent = 'Actualizando MatTube';
+  if (bar) bar.style.display = '';
+  if (actions) actions.classList.remove('show');
+  setUpdateProgress(0, 'Iniciando descarga…');
+  try { Android.downloadUpdate(UPDATE.version, UPDATE.downloadUrl); }
+  catch (e) { showUpdateError('No se pudo iniciar la descarga.'); }
 }
 window.__onUpdateEvent = function (raw) {
   let ev;
@@ -917,10 +967,7 @@ window.__onUpdateEvent = function (raw) {
 };
 function openUpdateDownload() {
   if (!UPDATE.version) return;
-  ensureUpdateOverlay();
-  setUpdateProgress(0, 'Descargando actualización…');
-  try { Android.downloadUpdate(UPDATE.version, UPDATE.downloadUrl); }
-  catch (e) { showUpdateError('No se pudo iniciar la descarga.'); }
+  showUpdateConfirm();
 }
 
 // ---------- arranque ----------
