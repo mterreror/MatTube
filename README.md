@@ -51,8 +51,8 @@ Mira la carpeta `dist/`:
 
 | Archivo | Cómo se usa |
 | --- | --- |
-| `MatTube-0.5.19-portable.exe` | Un solo archivo. Se ejecuta directo (se descomprime solo en `%TEMP%` al abrir; el primer arranque tarda unos segundos). |
-| `MatTube-0.5.19-win.zip` | Se descomprime y se ejecuta `MatTube.exe`. Arranque más rápido y las actualizaciones de yt-dlp desde Configuración sí quedan guardadas. |
+| `MatTube-0.5.21-portable.exe` | Un solo archivo. Se ejecuta directo (se descomprime solo en `%TEMP%` al abrir; el primer arranque tarda unos segundos). |
+| `MatTube-0.5.21-win.zip` | Se descomprime y se ejecuta `MatTube.exe`. Arranque más rápido y las actualizaciones de yt-dlp desde Configuración sí quedan guardadas. |
 
 Notas para compartirla:
 
