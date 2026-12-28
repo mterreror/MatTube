@@ -7,7 +7,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const IS_TV = qs.get('tv') === '1';
-const VERSION = qs.get('ver') || '0.5.17';
+const VERSION = qs.get('ver') || '0.5.18';
 
 const I = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
@@ -830,16 +830,97 @@ async function checkForUpdates() {
   if (r.releaseUrl) UPDATE.releaseUrl = r.releaseUrl;
   const bell = $('#update-bell');
   if (bell) {
-    const label = 'Nueva versión disponible: v' + latest + '. Pulsa para descargar.';
+    const label = 'Nueva versión disponible: v' + latest + '. Pulsa para actualizar.';
     bell.classList.add('show');
     bell.title = label;
     bell.setAttribute('aria-label', label);
   }
 }
+let updateOverlay = null;
+function closeUpdateOverlay() {
+  if (updateOverlay) {
+    try { updateOverlay.remove(); } catch (e) { /* ignore */ }
+    updateOverlay = null;
+  }
+}
+function ensureUpdateOverlay() {
+  if (updateOverlay) return updateOverlay;
+  const el = document.createElement('div');
+  el.className = 'update-overlay';
+  el.innerHTML =
+    '<div class="update-card">' +
+      '<h2>Actualizando MatTube</h2>' +
+      '<div class="update-sub">Versión ' + esc(UPDATE.version || '') + '</div>' +
+      '<div class="update-bar"><div id="upd-fill"></div></div>' +
+      '<div class="update-status" id="upd-status">Descargando actualización…</div>' +
+      '<div class="update-actions" id="upd-actions"><button class="btn primary" id="upd-close">Cerrar</button></div>' +
+    '</div>';
+  document.body.appendChild(el);
+  const btn = el.querySelector('#upd-close');
+  if (btn) btn.addEventListener('click', closeUpdateOverlay);
+  updateOverlay = el;
+  return el;
+}
+function setUpdateProgress(pct, text) {
+  ensureUpdateOverlay();
+  const fill = document.querySelector('#upd-fill');
+  const status = document.querySelector('#upd-status');
+  if (fill) fill.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + '%';
+  if (status && text != null) {
+    status.classList.remove('error');
+    status.textContent = text;
+  }
+}
+function showUpdateError(msg) {
+  ensureUpdateOverlay();
+  const fill = document.querySelector('#upd-fill');
+  const status = document.querySelector('#upd-status');
+  const actions = document.querySelector('#upd-actions');
+  if (fill) fill.style.width = '0%';
+  if (status) { status.classList.add('error'); status.textContent = msg || 'No se pudo actualizar.'; }
+  if (actions) actions.classList.add('show');
+  const btn = document.querySelector('#upd-close');
+  if (btn) setTimeout(() => { try { btn.focus(); } catch (e) { /* ignore */ } }, 60);
+}
+window.__onUpdateEvent = function (raw) {
+  let ev;
+  try { ev = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
+  if (!ev || !ev.status) return;
+  if (ev.status === 'downloading') {
+    const pct = typeof ev.percent === 'number' ? ev.percent : -1;
+    let txt = 'Descargando actualización…';
+    if (pct >= 0) txt += ' ' + pct + '%';
+    else if (ev.received) txt += ' ' + (ev.received / 1048576).toFixed(1) + ' MB';
+    setUpdateProgress(pct >= 0 ? pct : 0, txt);
+  } else if (ev.status === 'downloaded') {
+    setUpdateProgress(100, 'Descarga completada. Abriendo instalador…');
+    const v = ev.version || UPDATE.version;
+    setTimeout(() => {
+      try { Android.installUpdate(v); }
+      catch (e) { showUpdateError('No se pudo abrir el instalador.'); }
+    }, 350);
+  } else if (ev.status === 'permission') {
+    ensureUpdateOverlay();
+    const status = document.querySelector('#upd-status');
+    if (status) {
+      status.classList.remove('error');
+      status.textContent = 'Permite instalar apps desconocidas para MatTube y vuelve atrás.';
+    }
+  } else if (ev.status === 'installing') {
+    setUpdateProgress(100, 'Instalando actualización…');
+  } else if (ev.status === 'cancelled') {
+    closeUpdateOverlay();
+    toast(ev.message || 'Actualización cancelada', '', ev.message ? 4000 : 2500);
+  } else if (ev.status === 'error') {
+    showUpdateError(ev.message || 'No se pudo actualizar.');
+  }
+};
 function openUpdateDownload() {
-  const url = UPDATE.downloadUrl || 'https://github.com/mterreror/MatTube/releases/latest/download/MatTube.apk';
-  try { Android.openUrl(url); }
-  catch (e) { toast('No se pudo abrir la descarga: ' + url, 'error', 4500); }
+  if (!UPDATE.version) return;
+  ensureUpdateOverlay();
+  setUpdateProgress(0, 'Descargando actualización…');
+  try { Android.downloadUpdate(UPDATE.version, UPDATE.downloadUrl); }
+  catch (e) { showUpdateError('No se pudo iniciar la descarga.'); }
 }
 
 // ---------- arranque ----------
@@ -910,6 +991,10 @@ window.addEventListener('DOMContentLoaded', function () {
   if (bell) bell.innerHTML = ic('bell', 21);
   setupTvSearchInput();
   checkForUpdates();
+  try {
+    const updated = (window.Android && Android.consumeUpdatedVersion) ? Android.consumeUpdatedVersion() : '';
+    if (updated) setTimeout(() => toast('Actualizada a la versión ' + updated, 'ok', 7000), 900);
+  } catch (e) { /* ignore */ }
   $('#search-form').addEventListener('submit', function (e) { e.preventDefault(); doSearch($('#q').value); });
   syncPrefs();
   $('#mini-thumb').onclick = function () { PAction('open'); };

@@ -325,3 +325,32 @@ body.tv .card:focus .thumb { border-color: var(--accent-2); }
 body.tv .pl-item { padding: 14px 12px; }
 body.tv .pl-item .pt { font-size: 16px; }
 body.tv .btn { min-height: 48px; font-size: 15.5px; padding: 0 20px; }
+
+/* actualizacion dentro de la app */
+.update-overlay {
+  position: fixed; inset: 0; z-index: 250;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(4, 6, 10, 0.78);
+}
+.update-card {
+  width: min(440px, 100%); padding: 24px 24px 22px;
+  border-radius: 20px; border: 1px solid var(--border-strong);
+  background: linear-gradient(180deg, #151a25, #10141d);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+.update-card h2 { margin: 0 0 6px; font-size: 20px; }
+.update-sub { margin-bottom: 18px; color: var(--muted); font-size: 13.5px; }
+.update-bar {
+  height: 10px; border-radius: 999px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.1);
+}
+.update-bar > div {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.2s ease;
+}
+.update-status { margin-top: 12px; min-height: 20px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.update-status.error { color: #ff9b93; }
+.update-actions { display: none; justify-content: center; gap: 10px; margin-top: 16px; }
+.update-actions.show { display: flex; }

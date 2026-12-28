@@ -4,10 +4,13 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -15,13 +18,140 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.core.content.FileProvider;
+
 import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** Ventana principal: WebView con la interfaz de MatTube + puente al extractor y al reproductor. */
 public class MainActivity extends Activity {
     private WebView webView;
     private boolean isTV = false;
     private static final int REQ_NOTIF = 7;
+    private static final int REQ_INSTALL_SETTINGS = 8;
+    private volatile File updateApkFile;
+    private volatile String updateVersion = "";
+    private boolean pendingInstallAfterSettings = false;
+    private boolean installLaunched = false;
+
+    private void cleanupUpdateCache() {
+        try {
+            File dir = new File(getCacheDir(), "updates");
+            File[] fs = dir.listFiles();
+            if (fs != null) {
+                for (File f : fs) f.delete();
+            }
+            dir.delete();
+        } catch (Throwable ignored) { }
+        updateApkFile = null;
+    }
+
+    private void sendUpdateEvent(JSONObject ev) {
+        if (ev == null) return;
+        final String arg = JSONObject.quote(ev.toString());
+        runOnUiThread(() -> {
+            if (webView != null) {
+                try {
+                    webView.evaluateJavascript("window.__onUpdateEvent && window.__onUpdateEvent(" + arg + ")", null);
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    private void sendUpdateError(String message) {
+        String m = message == null ? "Error" : message.trim();
+        if (m.isEmpty()) m = "Error";
+        if (m.length() > 300) m = m.substring(0, 300);
+        try {
+            sendUpdateEvent(new JSONObject().put("status", "error").put("message", m));
+        } catch (Throwable ignored) { }
+    }
+
+    private void launchApkInstaller() {
+        try {
+            if (updateApkFile == null || !updateApkFile.exists()) {
+                sendUpdateError("No se encontró el archivo descargado.");
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", updateApkFile);
+            SharedPreferences prefs = getSharedPreferences("mattube", MODE_PRIVATE);
+            prefs.edit().putString("pendingUpdateVersion", updateVersion).apply();
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            installLaunched = true;
+            startActivity(i);
+        } catch (Throwable t) {
+            installLaunched = false;
+            getSharedPreferences("mattube", MODE_PRIVATE).edit().remove("pendingUpdateVersion").apply();
+            sendUpdateError("No se pudo abrir el instalador: " + cleanMsg(t));
+            cleanupUpdateCache();
+        }
+    }
+
+    private void downloadUpdate(String version, String url) {
+        File tmp = null;
+        try {
+            File dir = new File(getCacheDir(), "updates");
+            if (!dir.exists()) dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            File out = new File(dir, "MatTube-update.apk");
+            tmp = new File(dir, "MatTube-update.apk.part");
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("User-Agent", "MatTube-Android");
+            c.setRequestProperty("Accept", "application/octet-stream");
+            int code = c.getResponseCode();
+            if (code >= 400) throw new Exception("HTTP " + code);
+            long total = -1;
+            try { total = c.getContentLengthLong(); } catch (Throwable ignored) { }
+            InputStream is = c.getInputStream();
+            FileOutputStream fos = new FileOutputStream(tmp);
+            byte[] buf = new byte[16384];
+            long received = 0;
+            long lastSent = 0;
+            int lastPct = -1;
+            int n;
+            sendUpdateEvent(new JSONObject().put("status", "downloading").put("percent", 0)
+                    .put("received", 0).put("total", total).put("version", version));
+            while ((n = is.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+                received += n;
+                long now = System.currentTimeMillis();
+                int pct = total > 0 ? (int) Math.min(100, received * 100 / total) : -1;
+                if ((pct >= 0 && pct != lastPct && (pct >= 100 || now - lastSent >= 120 || pct - lastPct >= 2))
+                        || (pct < 0 && now - lastSent >= 250)) {
+                    lastPct = pct;
+                    lastSent = now;
+                    sendUpdateEvent(new JSONObject().put("status", "downloading").put("percent", pct)
+                            .put("received", received).put("total", total).put("version", version));
+                }
+            }
+            fos.flush();
+            fos.close();
+            is.close();
+            c.disconnect();
+            if (!tmp.renameTo(out)) {
+                throw new Exception("No se pudo guardar el archivo descargado.");
+            }
+            tmp = null;
+            updateApkFile = out;
+            updateVersion = version == null ? "" : version;
+            sendUpdateEvent(new JSONObject().put("status", "downloaded").put("version", updateVersion));
+        } catch (Throwable t) {
+            try { if (tmp != null) tmp.delete(); } catch (Throwable ignored) { }
+            cleanupUpdateCache();
+            sendUpdateError(t.getMessage());
+        }
+    }
 
     private static String cleanMsg(Throwable t) {
         String m = t.getMessage();
@@ -39,6 +169,7 @@ public class MainActivity extends Activity {
                 || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
         getWindow().setStatusBarColor(Color.parseColor("#0a0c11"));
         getWindow().setNavigationBarColor(Color.parseColor("#0d1118"));
+        cleanupUpdateCache();
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#0a0c11"));
@@ -61,7 +192,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 19) WebView.setWebContentsDebuggingEnabled(true);
         setContentView(webView);
 
-        String version = "0.5.17";
+        String version = "0.5.18";
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) { }
@@ -180,6 +311,55 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void downloadUpdate(final String version, final String url) {
+            new Thread(() -> downloadUpdate(version, url), "mattube-update").start();
+        }
+
+        @JavascriptInterface
+        public void installUpdate(final String version) {
+            runOnUiThread(() -> {
+                if (version != null && !version.isEmpty()) updateVersion = version;
+                if (updateApkFile == null || !updateApkFile.exists()) {
+                    sendUpdateError("No se encontró el archivo descargado.");
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                    pendingInstallAfterSettings = true;
+                    try {
+                        sendUpdateEvent(new JSONObject().put("status", "permission"));
+                    } catch (Throwable ignored) { }
+                    try {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Throwable t) {
+                        pendingInstallAfterSettings = false;
+                        sendUpdateError("Activa 'Instalar apps desconocidas' para MatTube en Ajustes.");
+                        cleanupUpdateCache();
+                    }
+                    return;
+                }
+                launchApkInstaller();
+            });
+        }
+
+        @JavascriptInterface
+        public String consumeUpdatedVersion() {
+            try {
+                SharedPreferences prefs = getSharedPreferences("mattube", MODE_PRIVATE);
+                String pending = prefs.getString("pendingUpdateVersion", "");
+                if (pending.isEmpty()) return "";
+                prefs.edit().remove("pendingUpdateVersion").apply();
+                String current = "";
+                try { current = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) { }
+                return pending.equals(current) ? pending : "";
+            } catch (Throwable ignored) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
         public void closeApp() {
             runOnUiThread(() -> {
                 try {
@@ -201,6 +381,29 @@ public class MainActivity extends Activity {
                     finish();
                 }
             });
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingInstallAfterSettings) {
+            pendingInstallAfterSettings = false;
+            if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) {
+                launchApkInstaller();
+            } else {
+                getSharedPreferences("mattube", MODE_PRIVATE).edit().remove("pendingUpdateVersion").apply();
+                try { sendUpdateEvent(new JSONObject().put("status", "cancelled").put("message", "Permiso de instalación denegado.")); } catch (Throwable ignored) { }
+                cleanupUpdateCache();
+            }
+            return;
+        }
+        if (installLaunched) {
+            installLaunched = false;
+            // Si seguimos vivos al volver del instalador, la instalación no se completó
+            getSharedPreferences("mattube", MODE_PRIVATE).edit().remove("pendingUpdateVersion").apply();
+            try { sendUpdateEvent(new JSONObject().put("status", "cancelled")); } catch (Throwable ignored) { }
+            cleanupUpdateCache();
         }
     }
 
